@@ -44,6 +44,7 @@ jobs:
           cp 13-plugin.xml qcsync-plugin/plugin.xml
           cp 20-qcsync-js.txt qcsync-plugin/www/qcsync.js
           cp 19-QCSync.java qcsync-plugin/src/android/QCSync.java
+          echo '{"name":"cordova-plugin-qcsync","version":"1.0.0","cordova":{"id":"cordova-plugin-qcsync","platforms":["android"]}}' > qcsync-plugin/package.json
           cp index-new.html app/www/index.html
           cp 2-icon.png app/icon.png
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
@@ -60,4 +61,4 @@ jobs:
           cordova build android --debug --buildConfig=build.json
           cp platforms/android/app/build/outputs/apk/debug/app-debug.apk ../QC-Frozen-Log.apk
           cd ..
-          gh release create "apk-${{ github.run_number }}" QC-Frozen-Log.apk --title "QC Frozen Log APK" --notes "Debug-signed Android APK (stable signing key)"
+          gh release create "apk-sync-${{ github.run_number }}" QC-Frozen-Log.apk --title "QC Frozen Log APK" --notes "Debug-signed Android APK (stable signing key)"
