@@ -1,51 +1,54 @@
-{
-  "name": "Build APK",
-  "on": {
-    "push": {
-      "paths": [
-        ".github/workflows/apk.yml"
-      ]
-    },
-    "workflow_dispatch": {}
-  },
-  "permissions": {
-    "contents": "write"
-  },
-  "jobs": {
-    "build": {
-      "runs-on": "ubuntu-latest",
-      "env": {
-        "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"
-      },
-      "steps": [
-        {
-          "uses": "actions/checkout@v4"
-        },
-        {
-          "uses": "actions/setup-node@v4",
-          "with": {
-            "node-version": "20"
-          }
-        },
-        {
-          "uses": "actions/setup-java@v4",
-          "with": {
-            "distribution": "temurin",
-            "java-version": "17"
-          }
-        },
-        {
-          "name": "Set up persistent signing key",
-          "env": {
-            "KEYSTORE_B64": "${{ secrets.DEBUG_KEYSTORE_B64 }}"
-          },
-          "run": "set -e\nmkdir -p \"$HOME/.android\"\nif [ -z \"$KEYSTORE_B64\" ]; then\n  echo \"ERROR: DEBUG_KEYSTORE_B64 secret missing; refusing to build with an unstable key\"\n  exit 1\nfi\nprintf '%s' \"$KEYSTORE_B64\" | base64 -d > \"$HOME/.android/debug.keystore\"\necho \"Using saved keystore from repo secrets\"\nkeytool -list -keystore \"$HOME/.android/debug.keystore\" -storepass android 2>&1 | grep -iE \"alias|SHA\" || true"
-        },
-        {
-          "name": "Build",
-          "run": "set -e\nnpm i -g cordova\nsudo apt-get update -y && sudo apt-get install -y librsvg2-bin\ncordova create app com.abrahim.qclog \"QC Frozen Log\"\ncp index.html app/www/index.html\nrsvg-convert -w 512 -h 512 icon.svg -o app/icon.png\nyes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true\ncd app\nsed -i 's#</widget>#<platform name=\"android\"><icon src=\"icon.png\" /></platform></widget>#' config.xml\ncat > build.json <<JSON\n{\"android\":{\"debug\":{\"keystore\":\"$HOME/.android/debug.keystore\",\"storePassword\":\"android\",\"alias\":\"androiddebugkey\",\"password\":\"android\",\"keystoreType\":\"jks\"}}}\nJSON\ncordova platform add android\ncordova build android --debug --buildConfig=build.json\ncp platforms/android/app/build/outputs/apk/debug/app-debug.apk ../QC-Frozen-Log.apk\ncd ..\ngh release create \"apk-${{ github.run_number }}\" QC-Frozen-Log.apk --title \"QC Frozen Log APK\" --notes \"Debug-signed Android APK (stable signing key)\"\n"
-        }
-      ]
-    }
-  }
-}
+name: Build APK
+on:
+  push:
+    paths:
+      - ".github/workflows/apk.yml"
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up persistent signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          set -e
+          mkdir -p "$HOME/.android"
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "ERROR: DEBUG_KEYSTORE_B64 secret missing; refusing to build with an unstable key"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+          echo "Using saved keystore from repo secrets"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android 2>&1 | grep -iE "alias|SHA" || true
+      - name: Build
+        run: |
+          set -e
+          npm i -g cordova
+          cordova create app com.abrahim.qclog "QC Frozen Log"
+          cp index.html app/www/index.html
+          cp 2-icon.png app/icon.png
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          cd app
+          sed -i 's#</widget>#    <icon src="icon.png" />\n</widget>#' config.xml
+          cat config.xml
+          cat > build.json <<JSON
+          {"android":{"debug":{"keystore":"$HOME/.android/debug.keystore","storePassword":"android","alias":"androiddebugkey","password":"android","keystoreType":"jks"}}}
+          JSON
+          cordova platform add android
+          cordova build android --debug --buildConfig=build.json
+          cp platforms/android/app/build/outputs/apk/debug/app-debug.apk ../QC-Frozen-Log.apk
+          cd ..
+          gh release create "apk-${{ github.run_number }}" QC-Frozen-Log.apk --title "QC Frozen Log APK" --notes "Debug-signed Android APK (stable signing key)"
