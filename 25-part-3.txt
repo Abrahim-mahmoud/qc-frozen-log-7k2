@@ -1,0 +1,2812 @@
+ = true; }
+  });
+  if(changed) await saveLinesConfig();
+}
+
+function populateLineSelect(sel){
+  sel.innerHTML = '';
+  LINES.forEach(l=>{
+    const opt = document.createElement('option');
+    opt.value = l.id; opt.textContent = l.label;
+    sel.appendChild(opt);
+  });
+}
+
+const lineSelect = document.getElementById('lineSelect');
+const shiftLineSelect = document.getElementById('shiftLineSelect');
+const prodLineSelect = document.getElementById('prodLineSelect');
+
+function refreshAllLineSelects(preserveSelection){
+  const prevLine = lineSelect.value, prevShiftLine = shiftLineSelect.value, prevProdLine = prodLineSelect.value;
+  const prevLogFilter = document.getElementById('logLineFilter').value;
+  populateLineSelect(lineSelect);
+  populateLineSelect(shiftLineSelect);
+  populateLineSelect(prodLineSelect);
+  const logFilter = document.getElementById('logLineFilter');
+  logFilter.innerHTML = '<option value="">جميع الخطوط</option>';
+  LINES.forEach(l=>{
+    const opt = document.createElement('option');
+    opt.value = l.id; opt.textContent = l.label;
+    logFilter.appendChild(opt);
+  });
+  if(preserveSelection){
+    if(LINES.find(l=>l.id===prevLine)) lineSelect.value = prevLine;
+    if(LINES.find(l=>l.id===prevShiftLine)) shiftLineSelect.value = prevShiftLine;
+    if(LINES.find(l=>l.id===prevProdLine)) prodLineSelect.value = prevProdLine;
+    if(!prevLogFilter || LINES.find(l=>l.id===prevLogFilter)) logFilter.value = prevLogFilter;
+  }
+  syncReportLFieldVisibility();
+}
+refreshAllLineSelects(false);
+
+lineSelect.addEventListener('change', saveMeta);
+shiftLineSelect.addEventListener('change', ()=>{
+  resetFlavorRows();
+  updateShiftStats();
+});
+prodLineSelect.addEventListener('change', updateProdStats);
+
+async function saveMeta(){
+  await storageSet('current-meta-v2', JSON.stringify({ lineId: lineSelect.value }));
+  shiftLineSelect.value = lineSelect.value;
+  prodLineSelect.value = lineSelect.value;
+  resetFlavorRows();
+  updateShiftStats();
+  updateProdStats();
+  renderReportFlavorQuickRow();
+}
+async function loadMeta(){
+  const raw = await storageGet('current-meta-v2');
+  if(raw){
+    try{
+      const meta = JSON.parse(raw);
+      if(LINES.find(l=>l.id===meta.lineId)){
+        lineSelect.value = meta.lineId;
+        shiftLineSelect.value = meta.lineId;
+        prodLineSelect.value = meta.lineId;
+      }
+    }catch(e){}
+  }
+  syncReportLFieldVisibility();
+}
+
+// ---------- Settings tab: lines & flavors management ----------
+let expandLineIdOnRender = null; // one-time: auto-expand a specific line's details right after it's created
+
+function renderLinesConfig(){
+  const container = document.getElementById('linesConfigList');
+  container.innerHTML = '';
+  LINES.forEach((line, idx)=>{
+    const card = document.createElement('div');
+    card.className = 'line-card';
+
+    const headerRow = document.createElement('div');
+    headerRow.className = 'line-card-header';
+    const nameInput = document.createElement('input');
+    nameInput.type='text'; nameInput.className='cfg-name'; nameInput.value = line.label; nameInput.placeholder = 'اسم الخط';
+    const isOpen = expandLineIdOnRender === line.id;
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'line-toggle-btn';
+    toggleBtn.textContent = isOpen ? '▴' : '▾';
+    toggleBtn.title = 'عرض/إخفاء تفاصيل الخط';
+    headerRow.appendChild(nameInput);
+    headerRow.appendChild(toggleBtn);
+
+    const details = document.createElement('div');
+    details.className = 'line-card-details';
+    details.style.display = isOpen ? 'block' : 'none';
+
+    const flavorsLabel = document.createElement('label'); flavorsLabel.textContent = 'الأطعمة';
+    const flavorsChipsContainer = document.createElement('div'); flavorsChipsContainer.className = 'cfg-flavors-chips';
+    renderTagChips(flavorsChipsContainer, line.flavors, 'اسم الطعم', 'text', 1);
+
+    const row = document.createElement('div'); row.className='row2';
+    const c1 = document.createElement('div');
+    const palletLabel = document.createElement('label'); palletLabel.textContent = 'عدد كراتين/بالتة';
+    const palletInput = document.createElement('input'); palletInput.type='number'; palletInput.min='1'; palletInput.className='cfg-pallet'; palletInput.value = line.pallet;
+    c1.appendChild(palletLabel); c1.appendChild(palletInput);
+    const c2 = document.createElement('div');
+    const defLabel = document.createElement('label'); defLabel.textContent = 'الطعم الافتراضي (اختياري)';
+    const defInput = document.createElement('input'); defInput.type='text'; defInput.className='cfg-default'; defInput.value = line.defaultFlavor || '';
+    c2.appendChild(defLabel); c2.appendChild(defInput);
+    row.appendChild(c1); row.appendChild(c2);
+
+    const sampleLabel = document.createElement('label'); sampleLabel.textContent = 'حجم العينة (لحساب QDI)';
+    const sampleInput = document.createElement('input'); sampleInput.type='number'; sampleInput.min='1'; sampleInput.className='cfg-sample'; sampleInput.value = line.sampleSize || 200;
+
+    const removeBtn = document.createElement('button');
+    removeBtn.className = 'btn btn-secondary cfg-remove';
+    removeBtn.style.color = 'var(--stamp-red)';
+    removeBtn.textContent = '🗑️ حذف هذا الخط';
+    removeBtn.addEventListener('click', ()=>deleteLineWithReassignFlow(line.id, idx));
+
+    details.appendChild(flavorsLabel); details.appendChild(flavorsChipsContainer);
+    details.appendChild(row);
+    details.appendChild(sampleLabel); details.appendChild(sampleInput);
+    details.appendChild(removeBtn);
+
+    toggleBtn.addEventListener('click', ()=>{
+      const nowOpen = details.style.display !== 'none';
+      details.style.display = nowOpen ? 'none' : 'block';
+      toggleBtn.textContent = nowOpen ? '▾' : '▴';
+    });
+
+    card.appendChild(headerRow);
+    card.appendChild(details);
+    container.appendChild(card);
+  });
+  expandLineIdOnRender = null;
+}
+
+// Reads the current settings form into a candidate lines array, plus a list of
+// human-readable problems (missing name / no flavors). De-dupes flavor names
+// (fix #9). Does not mutate LINES — caller decides what to do with the result.
+function parseLinesFromForm(){
+  const cards = document.querySelectorAll('#linesConfigList > .line-card');
+  const newLines = [];
+  const problems = [];
+  cards.forEach((card, idx)=>{
+    const label = card.querySelector('.cfg-name').value.trim();
+    const pallet = Number(card.querySelector('.cfg-pallet').value.trim())||90;
+    const sampleSize = Number(card.querySelector('.cfg-sample').value.trim())||200;
+    const defaultFlavor = card.querySelector('.cfg-default').value.trim() || null;
+    const flavors = [...new Set(getTagChipValues(card.querySelector('.cfg-flavors-chips')))];
+    const nameForError = label || `الخط رقم ${idx+1}`;
+    if(!label) problems.push(`${nameForError}: الاسم فارغ`);
+    if(flavors.length===0) problems.push(`${nameForError}: لا يوجد أي طعم`);
+    if(label && flavors.length>0){
+      const existingLine = LINES[idx];
+      const lineObj = {id: existingLine ? existingLine.id : genLineId(), label, pallet, sampleSize, defaultFlavor, flavors};
+      if(existingLine && existingLine.aliases && existingLine.aliases.length>0) lineObj.aliases = existingLine.aliases;
+      newLines.push(lineObj);
+    }
+  });
+  return { newLines, problems };
+}
+
+// Fix #4: validated save — refuses to silently drop a line, names exactly what's wrong instead.
+async function trySaveLinesFromForm(){
+  const { newLines, problems } = parseLinesFromForm();
+  if(problems.length>0){ await showAlert('تعذّر حفظ الإعدادات بسبب:\n' + problems.join('\n')); return false; }
+  if(newLines.length===0){ await showAlert('يجب الإبقاء على خط واحد على الأقل'); return false; }
+  LINES = newLines;
+  await saveLinesConfig();
+  refreshAllLineSelects(true);
+  resetFlavorRows();
+  renderLinesConfig();
+  renderReportFlavorQuickRow();
+  return true;
+}
+
+// Fix #1: deleting a line that still has reports in the current log now requires
+// picking where those reports go first — an existing line, or a brand-new one.
+async function deleteLineWithReassignFlow(lineId, idx){
+  const affected = entries.filter(e=>e.lineId===lineId);
+  if(affected.length === 0){
+    if(await showConfirm('سيتم حذف هذا الخط من القائمة. هل أنت متأكد؟')){
+      LINES.splice(idx, 1);
+      renderLinesConfig();
+    }
+    return;
+  }
+  const otherLines = LINES.filter(l=>l.id!==lineId);
+  const buttons = otherLines.map(l=>({label: l.label, value: l.id, primary:false}));
+  buttons.push({label:'➕ إنشاء خط جديد لنقلهم إليه', value:'__NEW__', primary:true});
+  buttons.push({label:'إلغاء', value:null, primary:false});
+  const choice = await showModal(
+    `لهذا الخط ${affected.length} تقرير في سجل الوردية الحالي. اختر الخط الذي ستُنقل إليه هذه التقارير قبل الحذف:`,
+    buttons
+  );
+  if(!choice) return;
+  let targetLineId = choice;
+  if(choice === '__NEW__'){
+    targetLineId = genLineId();
+    LINES.push({id: targetLineId, label:'خط جديد', pallet:90, sampleSize:200, defaultFlavor:null, flavors:['طعم 1']});
+    expandLineIdOnRender = targetLineId;
+  }
+  entries.forEach(e=>{ if(e.lineId===lineId) e.lineId = targetLineId; });
+  await saveEntries();
+  LINES = LINES.filter(l=>l.id!==lineId);
+  await saveLinesConfig();
+  refreshAllLineSelects(true);
+  renderEntries();
+  updateShiftStats();
+  updateProdStats();
+  renderLinesConfig();
+  flash('copyFlashLines', `✅ تم نقل ${affected.length} تقرير وحذف الخط`);
+}
+
+document.getElementById('addLineBtn').addEventListener('click', ()=>{
+  const newId = genLineId();
+  LINES.push({id:newId, label:'خط جديد', pallet:90, sampleSize:200, defaultFlavor:null, flavors:['طعم 1']});
+  expandLineIdOnRender = newId;
+  renderLinesConfig();
+});
+document.getElementById('saveLinesBtn').addEventListener('click', async ()=>{
+  if(await trySaveLinesFromForm()) flash('copyFlashLines', '✅ تم حفظ الإعدادات');
+});
+document.getElementById('resetLinesBtn').addEventListener('click', async ()=>{
+  if(await showConfirm('سيتم استرجاع الإعدادات الافتراضية لجميع الخطوط والأطعمة. هل أنت متأكد؟')){
+    LINES = JSON.parse(JSON.stringify(DEFAULT_LINES));
+    await saveLinesConfig();
+    refreshAllLineSelects(true);
+    resetFlavorRows();
+    renderLinesConfig();
+    flash('copyFlashLines', '✅ تم استرجاع الإعدادات الافتراضية');
+  }
+});
+
+// ============================================================
+// SHIFT PERIOD (8am-8pm shift1, 8pm-8am shift2 counted on the start day)
+// ============================================================
+const WEEKDAYS_AR = ['الأحد','الإثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+function formatArDate(d){ return `${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()} | ${WEEKDAYS_AR[d.getDay()]}`; }
+
+function getShiftPeriod(date){
+  const d = new Date(date || Date.now());
+  const hour = d.getHours();
+  const baseDate = new Date(d);
+  let shiftNum;
+  if(hour >= 8 && hour < 20){
+    shiftNum = 1;
+  } else {
+    shiftNum = 2;
+    if(hour < 8) baseDate.setDate(baseDate.getDate()-1);
+  }
+  baseDate.setHours(0,0,0,0);
+  return { shiftNum, dateKey: baseDate.toDateString(), baseDate };
+}
+function periodLabel(period){
+  if(!period || !period.dateKey) return '';
+  const d = new Date(period.dateKey);
+  const shiftText = period.shiftNum===1 ? 'الوردية الأولى' : 'الوردية الثانية';
+  return `${d.getDate()}/${d.getMonth()+1} - ${shiftText}`;
+}
+function autoDateString(){ return formatArDate(new Date()); }
+
+// The shift & date fields are fully automatic: they lock to the period of the
+// FIRST frozen report already in the current log (8am–8pm = first shift, the rest
+// = second shift, counted on the day the shift started — see getShiftPeriod above),
+// not to "right now". That way they stay correct for the whole shift even if the
+// person opens the app again after the boundary hour, or is finishing up just past
+// midnight. Before any report is saved yet, they fall back to the current time.
+function getEffectiveShiftPeriod(){
+  return (entries.length>0 && entries[0].period) ? entries[0].period : getShiftPeriod();
+}
+function syncShiftAutoFields(){
+  if(shiftManuallyOverridden) return; // a manual choice always wins until the next new shift
+  const period = getEffectiveShiftPeriod();
+  document.getElementById('shiftName').value = period.shiftNum===2 ? 'الثانية' : 'الأولى';
+  document.getElementById('reportDate').value = formatArDate(new Date(period.dateKey));
+}
+// Manual override: if the person picks the shift by hand (e.g. the log is
+// still empty so auto-detection can only guess from the current clock time),
+// that choice sticks — it no longer gets silently reset back by every
+// subsequent updateShiftStats() call. Resets automatically once a new shift
+// is started (see clearShiftBtn below), so the next shift goes back to
+// auto-detecting from scratch.
+let shiftManuallyOverridden = false;
+function computeManualShiftDate(shiftValue){
+  const d = new Date();
+  if(shiftValue === 'الثانية') d.setDate(d.getDate()-1);
+  d.setHours(0,0,0,0);
+  return formatArDate(d);
+}
+document.getElementById('shiftName').addEventListener('change', function(){
+  shiftManuallyOverridden = true;
+  document.getElementById('reportDate').value = computeManualShiftDate(this.value);
+});
+// Not called here directly: `entries` isn't loaded from storage yet at this point
+// in the script — updateShiftStats() (called once loadEntries() finishes, and
+// again after every add/edit/delete) keeps these fields in sync from then on.
+
+// ============================================================
+// SHIFT MISMATCH DETECTION
+// ============================================================
+let dismissedMismatchSignature = null;
+function checkShiftMismatch(){
+  const banner = document.getElementById('mismatchBanner');
+  if(!banner) return;
+  if(entries.length===0){ banner.style.display='none'; return; }
+  const currentPeriod = getShiftPeriod();
+  const mismatched = entries.filter(e => e.period && (e.period.dateKey!==currentPeriod.dateKey || e.period.shiftNum!==currentPeriod.shiftNum));
+  if(mismatched.length===0){ banner.style.display='none'; return; }
+
+  const signature = mismatched.map(e=>e.id).sort().join(',');
+  if(signature === dismissedMismatchSignature){ banner.style.display='none'; return; }
+
+  const oldestPeriod = mismatched[0].period;
+  document.getElementById('mismatchBannerText').textContent =
+    `يوجد في السجل ${mismatched.length} تقرير من وردية سابقة (${periodLabel(oldestPeriod)})، بينما الوردية الحالية هي (${periodLabel(currentPeriod)}). هل تريد مسح التقارير القديمة والبدء من جديد؟`;
+  banner.style.display = 'block';
+}
+document.getElementById('mismatchDeleteBtn').addEventListener('click', async ()=>{
+  if(!(await showConfirm('سيتم حذف جميع تقارير الوردية السابقة نهائيًا. هل أنت متأكد؟'))) return;
+  entries = [];
+  dismissedMismatchSignature = null;
+  await saveEntries();
+  await storageSet('hourly-backup', '');
+  renderEntries();
+  updateShiftStats();
+  updateProdStats();
+  renderBackupInfo();
+  document.getElementById('mismatchBanner').style.display = 'none';
+});
+document.getElementById('mismatchDismissBtn').addEventListener('click', ()=>{
+  const currentPeriod = getShiftPeriod();
+  const mismatched = entries.filter(e => e.period && (e.period.dateKey!==currentPeriod.dateKey || e.period.shiftNum!==currentPeriod.shiftNum));
+  dismissedMismatchSignature = mismatched.map(e=>e.id).sort().join(',');
+  document.getElementById('mismatchBanner').style.display = 'none';
+});
+
+// ============================================================
+// GENERIC BANNER RENDERER (renders the same banner into one or more page slots)
+// ============================================================
+function renderBanner(containerIds, opts){
+  containerIds.forEach(id=>{
+    const container = document.getElementById(id);
+    if(!container) return;
+    container.innerHTML = '';
+    if(!opts){ return; }
+    const card = document.createElement('div');
+    card.className = 'card banner';
+    const h2 = document.createElement('h2');
+    h2.innerHTML = `<span class="small-icon">${opts.icon}</span> ${escapeHtml(opts.title)}`;
+    const textDiv = document.createElement('div');
+    textDiv.className = 'banner-text';
+    textDiv.textContent = opts.text;
+    card.appendChild(h2);
+    card.appendChild(textDiv);
+    if(opts.buttons && opts.buttons.length){
+      const row = document.createElement('div');
+      row.className = opts.buttons.length > 1 ? 'row2' : '';
+      opts.buttons.forEach(b=>{
+        const btn = document.createElement('button');
+        btn.className = 'btn ' + (b.danger ? '' : 'btn-secondary');
+        if(b.danger) btn.style.cssText = 'background:var(--frozen); color:#1B1D22;';
+        btn.textContent = b.label;
+        btn.addEventListener('click', b.onClick);
+        row.appendChild(btn);
+      });
+      card.appendChild(row);
+    }
+    container.appendChild(card);
+  });
+}
+function entryNumber(en){ return entries.indexOf(en)+1; }
+
+// ============================================================
+// DUPLICATE DETECTION (fix #10) — shown in both the report tab and the log tab
+// ============================================================
+let dismissedDuplicateSignature = null;
+function normalizeForFingerprint(text){ return text.trim().replace(/\s+/g,' '); }
+function computeFingerprint(en){
+  const lPart = isKrescoLineId(en.lineId) ? ('|L' + (en.lNumber ?? 'none')) : '';
+  return en.lineId + lPart + '|' + normalizeForFingerprint(en.text) + '|' + en.frozenCount;
+}
+
+function findDuplicateGroups(){
+  const map = {};
+  entries.forEach((en)=>{
+    const fp = computeFingerprint(en);
+    if(!map[fp]) map[fp] = [];
+    map[fp].push({ en, num: entryNumber(en) });
+  });
+  return Object.values(map).filter(g=>g.length>1);
+}
+function checkDuplicates(){
+  const slots = ['duplicateBannerReport','duplicateBannerLog'];
+  const groups = findDuplicateGroups();
+  if(groups.length===0){ renderBanner(slots, null); return; }
+
+  const allIds = [];
+  groups.forEach(g=>g.forEach(item=>allIds.push(item.en.id)));
+  const signature = allIds.sort().join(',');
+  if(signature === dismissedDuplicateSignature){ renderBanner(slots, null); return; }
+
+  const groupTexts = groups.map(g => 'تقارير رقم ' + g.map(item=>item.num).join(' و')).join('، ');
+  renderBanner(slots, {
+    icon:'🔁', title:'تقارير مكررة',
+    text: `توجد تقارير متطابقة تمامًا في السجل: ${groupTexts}. هل ترغب في مسح التكرار والإبقاء على نسخة واحدة فقط؟`,
+    buttons: [
+      { label:'🗑️ مسح التكرار', danger:true, onClick: async ()=>{
+        if(!(await showConfirm('سيتم مسح النسخ المكررة والإبقاء على نسخة واحدة فقط من كل تقرير. هل أنت متأكد؟'))) return;
+        const gs = findDuplicateGroups();
+        const idsToRemove = new Set();
+        gs.forEach(g=>{ g.slice(1).forEach(item=>idsToRemove.add(item.en.id)); });
+        entries = entries.filter(e=>!idsToRemove.has(e.id));
+        dismissedDuplicateSignature = null;
+        await saveEntries();
+        renderEntries();
+        updateShiftStats();
+        updateProdStats();
+        checkShiftMismatch();
+        checkDuplicates();
+        checkZeroFrozen();
+      }},
+      { label:'✖️ تجاهل', danger:false, onClick: ()=>{
+        const gs = findDuplicateGroups();
+        const ids = [];
+        gs.forEach(g=>g.forEach(item=>ids.push(item.en.id)));
+        dismissedDuplicateSignature = ids.sort().join(',');
+        checkDuplicates();
+    checkZeroFrozen();
+      }}
+    ]
+  });
+}
+
+// ============================================================
+// ZERO-FROZEN SAFETY CHECK — highlights and flags entries with 0 cartons
+// ============================================================
+let dismissedZeroFrozenSignature = null;
+function findZeroFrozenEntries(){
+  return entries.filter(e=>Number(e.frozenCount)===0).map(en=>({ en, num: entryNumber(en) }));
+}
+function checkZeroFrozen(){
+  const slots = ['zeroFrozenBannerReport','zeroFrozenBannerLog'];
+  const zeroList = findZeroFrozenEntries();
+  if(zeroList.length===0){ renderBanner(slots, null); return; }
+
+  const signature = zeroList.map(item=>item.en.id).sort().join(',');
+  if(signature === dismissedZeroFrozenSignature){ renderBanner(slots, null); return; }
+
+  const numbersText = zeroList.map(item=>{
+    const lSuffix = isKrescoLineId(item.en.lineId) && item.en.lNumber ? ` (L${item.en.lNumber})` : '';
+    return item.num + lSuffix;
+  }).join('، ');
+  renderBanner(slots, {
+    icon:'🔎', title:'تقارير بعدد كراتين صفر',
+    text: `التقارير رقم ${numbersText} مسجّلة بعدد كراتين فروزن = صفر. يُرجى التأكد من صحة هذا الرقم، فقد يكون سهوًا لم يُدخل بعد.`,
+    buttons: [
+      { label:'✏️ تعديل', danger:false, onClick: ()=>{
+        const list = findZeroFrozenEntries();
+        const logTab = document.querySelector('.tab[data-tab="log"]');
+        if(logTab) logTab.click();
+        // If there's exactly one flagged report, jump straight into editing it.
+        // With more than one, they're already highlighted in red in the log list
+        // above, so we just bring the user there rather than opening several
+        // edit forms at once.
+        if(list.length === 1) editingId = list[0].en.id;
+        renderEntries();
+      }},
+      { label:'✖️ تجاهل', danger:false, onClick: ()=>{
+        const list = findZeroFrozenEntries();
+        dismissedZeroFrozenSignature = list.map(item=>item.en.id).sort().join(',');
+        checkZeroFrozen();
+      }}
+    ]
+  });
+}
+
+// ============================================================
+// FLAVOR / PRODUCTION ROWS (shift tab) — fix #16: editable pallet size per row
+// ============================================================
+let flavorRowId = 0;
+function addFlavorRow(flavor, production, palletSize){
+  flavorRowId++;
+  const id = 'frow-'+flavorRowId;
+  const line = getLine(shiftLineSelect.value);
+  const div = document.createElement('div');
+  div.className = 'row3';
+  div.id = id;
+  div.style.marginBottom = '8px';
+  div.style.alignItems = 'end';
+
+  const flavorSel = document.createElement('select');
+  flavorSel.className = 'fr-flavor';
+  line.flavors.forEach(f=>{
+    const opt = document.createElement('option'); opt.value=f; opt.textContent=f;
+    if(f===flavor) opt.selected = true;
+    flavorSel.appendChild(opt);
+  });
+  if(!flavor) flavorSel.value = line.defaultFlavor || line.flavors[0];
+
+  const prodInput = document.createElement('input');
+  prodInput.type = 'number'; prodInput.min='0'; prodInput.className='fr-production'; prodInput.placeholder='Master Box';
+  prodInput.value = production || '';
+
+  const palletWrap = document.createElement('div');
+  palletWrap.style.display='flex'; palletWrap.style.gap='4px';
+  const palletInput = document.createElement('input');
+  palletInput.type='number'; palletInput.min='1'; palletInput.className='fr-pallet'; palletInput.title='عدد كراتين البالتة';
+  palletInput.value = palletSize || line.pallet;
+  const rmBtn = document.createElement('button');
+  rmBtn.className = 'rm-btn'; rmBtn.textContent = '✕'; rmBtn.type='button';
+  rmBtn.addEventListener('click', ()=>{ div.remove(); updateShiftStats(); });
+  palletWrap.appendChild(palletInput); palletWrap.appendChild(rmBtn);
+
+  div.appendChild(flavorSel); div.appendChild(prodInput); div.appendChild(palletWrap);
+  document.getElementById('flavorProdList').appendChild(div);
+
+  flavorSel.addEventListener('change', updateShiftStats);
+  prodInput.addEventListener('input', updateShiftStats);
+  palletInput.addEventListener('input', updateShiftStats);
+}
+function resetFlavorRows(){
+  document.getElementById('flavorProdList').innerHTML = '';
+  const line = getLine(shiftLineSelect.value);
+  addFlavorRow(line.defaultFlavor || line.flavors[0], '', line.pallet);
+}
+document.getElementById('addFlavorRow').addEventListener('click', ()=>addFlavorRow());
+function getFlavorRows(){
+  return Array.from(document.querySelectorAll('#flavorProdList > div')).map(row=>({
+    flavor: row.querySelector('.fr-flavor').value,
+    production: Number(row.querySelector('.fr-production').value.trim())||0,
+    pallet: Number(row.querySelector('.fr-pallet').value.trim())|| getLine(shiftLineSelect.value).pallet
+  }));
+}
+
+// ============================================================
+// GLOBAL STATE: entries
+// ============================================================
+let entries = [];
+
+async function loadEntries(){
+  const raw = await storageGet('shift-entries-v4');
+  try{ entries = raw ? JSON.parse(raw) : []; }catch(e){ entries = []; }
+  // migrate legacy entries that used a label-based `.line` instead of `.lineId`
+  let migrated = false;
+  entries.forEach(en=>{
+    if(!en.lineId && en.line){
+      const match = LINES.find(l=>l.label===en.line);
+      en.lineId = match ? match.id : LINES[0].id;
+      migrated = true;
+    }
+  });
+  if(migrated) await saveEntries();
+  renderEntries();
+}
+async function saveEntries(){
+  await storageSet('shift-entries-v4', JSON.stringify(entries));
+}
+
+// ============================================================
+// TABS
+// ============================================================
+document.getElementById('logLineFilter').addEventListener('change', renderEntries);
+document.getElementById('logSearchInput').addEventListener('input', renderEntries);
+
+function renderLogTabCountBadge(){
+  const logTab = document.querySelector('.tab[data-tab="log"]');
+  if(!logTab) return;
+  let badge = logTab.querySelector('.tab-count-badge');
+  if(!badge){
+    badge = document.createElement('span');
+    badge.className = 'tab-count-badge';
+    logTab.prepend(badge);
+  }
+  badge.textContent = entries.length;
+}
+function renderHeaderDateBadge(){
+  const el = document.getElementById('headerDateBadge');
+  if(!el) return;
+  const d = new Date();
+  el.textContent = `${d.getDate()}/${d.getMonth()+1}`;
+}
+let lastActiveTabEl = document.querySelector('.tab.active');
+document.querySelectorAll('.tab').forEach(t=>{
+  t.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+    t.classList.add('active');
+    lastActiveTabEl = t;
+    document.getElementById('view-'+t.dataset.tab).classList.add('active');
+    if(t.dataset.tab==='shift') updateShiftStats();
+    if(t.dataset.tab==='productivity') updateProdStats();
+    if(t.dataset.tab==='report'){ checkShiftMismatch(); checkDuplicates(); checkZeroFrozen(); }
+    if(t.dataset.tab==='log'){ checkDuplicates(); checkZeroFrozen(); }
+    if(t.dataset.tab==='weights'){ renderKrescoLPicker(); }
+  });
+});
+document.getElementById('settingsBtn').addEventListener('click', ()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+  document.getElementById('view-settings').classList.add('active');
+  document.querySelector('.tabs').style.display = 'none';
+  renderLinesConfig();
+  document.getElementById('showKrescoLFiltersToggle').checked = showKrescoLFilters;
+  renderQuickPresetsSettings();
+  renderKrescoLConfigList();
+  document.getElementById('krescoHeaderTitleSetting').value = KRESCO_HEADER_TITLE;
+  renderKrescoSpecSettings();
+  renderBackupInfo();
+  renderResetBackupInfo();
+});
+
+function closeSettingsView(){
+  document.querySelector('.tabs').style.display = 'flex';
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+  const targetTab = lastActiveTabEl || document.querySelector('.tab');
+  targetTab.classList.add('active');
+  document.getElementById('view-'+targetTab.dataset.tab).classList.add('active');
+  if(targetTab.dataset.tab==='report'){ checkShiftMismatch(); checkDuplicates(); checkZeroFrozen(); }
+  if(targetTab.dataset.tab==='log'){ checkDuplicates(); checkZeroFrozen(); }
+}
+
+// Compares the settings form (lines + Kresco) against what's actually saved.
+function hasUnsavedSettingsChanges(){
+  const { newLines } = parseLinesFromForm();
+  return JSON.stringify(newLines) !== JSON.stringify(LINES) || hasUnsavedKrescoSettingsChanges();
+}
+
+// New feature #2: prompts to save-or-discard when leaving Settings with unsaved
+// changes. Returns true if Settings actually closed, false if the user stayed.
+async function attemptCloseSettings(){
+  if(hasUnsavedSettingsChanges()){
+    const choice = await showModal(
+      'لديك تعديلات لم تُحفظ في الإعدادات. هل تريد حفظها قبل الخروج؟',
+      [
+        {label:'💾 حفظ ثم خروج', value:'save', primary:true},
+        {label:'تجاهل التعديلات والخروج', value:'discard', primary:false},
+        {label:'إلغاء (البقاء في الإعدادات)', value:'cancel', primary:false}
+      ]
+    );
+    if(!choice || choice === 'cancel') return false;
+    if(choice === 'save'){
+      const linesChanged = JSON.stringify(parseLinesFromForm().newLines) !== JSON.stringify(LINES);
+      if(linesChanged){
+        const linesOk = await trySaveLinesFromForm();
+        if(!linesOk) return false; // validation failed — stay in settings so the user can fix it
+      }
+      if(hasUnsavedKrescoSettingsChanges()){
+        const krescoOk = await trySaveKrescoSettingsFromForm();
+        if(!krescoOk) return false;
+      }
+    }
+    // 'discard' falls through to closing without saving
+  }
+  closeSettingsView();
+  return true;
+}
+
+document.getElementById('backFromSettingsBtn').addEventListener('click', attemptCloseSettings);
+
+// ============================================================
+// ANDROID BACK BUTTON BRIDGE
+// Called from MainActivity.kt (via webView.evaluateJavascript) when the
+// system back button/gesture is pressed. If Settings is open, we handle it
+// ourselves (closing it back to the previous tab, via the same unsaved-
+// changes check as the on-screen back button) and tell the native side we
+// consumed it (so it does NOT also exit the app). This must return a plain
+// boolean synchronously — the confirm dialog above runs independently in
+// the background, so the native side isn't left waiting on it.
+// Otherwise we return false so the native side falls back to its normal
+// behavior (exit app).
+// ============================================================
+window.handleAndroidBack = function(){
+  const settingsView = document.getElementById('view-settings');
+  if(settingsView && settingsView.classList.contains('active')){
+    attemptCloseSettings();
+    return true;
+  }
+  return false;
+};
+
+// ============================================================
+// SWIPE BETWEEN TABS (touch, mouse-drag, or pen — via Pointer Events so this
+// works uniformly on a real device AND when testing by mouse-drag in a
+// regular browser/preview, which doesn't fire real touch events)
+// Ignored while Settings is open (it isn't part of the tab cycle) and
+// ignored when the gesture starts inside a text field/button/select so it
+// never fights with normal typing, selection, or button taps.
+// RTL note: tab 1 (تقرير فروزن) sits on the right, tab 4 (Productivity) sits
+// on the left. Swiping left-to-right moves forward through the tabs (1→4);
+// swiping right-to-left moves back (4→1) — confirmed against real-device
+// behavior, which reads opposite to what the raw RTL layout would suggest.
+// ============================================================
+(function setupSwipeNavigation(){
+  const wrap = document.querySelector('.wrap');
+  const MIN_SWIPE_DISTANCE = 60;
+  let startX = 0, startY = 0, tracking = false;
+
+  // Also back off inside anything that already scrolls horizontally on its
+  // own (the weights trend chart, the compare table, the quick-pick chip
+  // rows) so dragging those scrolls them instead of switching tabs.
+  function hasHorizontalScrollAncestor(el){
+    while(el && el !== wrap){
+      if(el.scrollWidth > el.clientWidth + 2) return true;
+      el = el.parentElement;
+    }
+    return false;
+  }
+
+  wrap.addEventListener('pointerdown', (e)=>{
+    tracking = false;
+    if(document.getElementById('view-settings').classList.contains('active')) return;
+    if(e.target.closest('textarea, input, select, button, .preview, .tabs')) return;
+    if(hasHorizontalScrollAncestor(e.target)) return;
+    startX = e.clientX;
+    startY = e.clientY;
+    tracking = true;
+  });
+
+  wrap.addEventListener('pointerup', (e)=>{
+    if(!tracking) return;
+    tracking = false;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if(Math.abs(dx) < MIN_SWIPE_DISTANCE || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+
+    const tabs = Array.from(document.querySelectorAll('.tab'));
+    const currentIdx = tabs.findIndex(t=>t.classList.contains('active'));
+    if(currentIdx === -1) return;
+
+    const nextIdx = dx < 0
+      ? Math.max(currentIdx - 1, 0)                 // swiped right-to-left → back
+      : Math.min(currentIdx + 1, tabs.length - 1);  // swiped left-to-right → forward
+
+    if(nextIdx !== currentIdx) tabs[nextIdx].click();
+  });
+})();
+
+function flash(id, msg){
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  setTimeout(()=>{ el.textContent=''; }, 3500);
+}
+
+// ============================================================
+// THEMES (feature #4: 4 modern color themes, selectable from Settings; the
+// header button quick-cycles between them)
+// ============================================================
+const THEMES = [
+  { id:'theme-dark-classic', name:'داكن عصري (افتراضي)', icon:'🌙', bg:'#0f1117', panel:'#181b24', frozen:'#ff6b35', approved:'#10b981', qdi:'#38bdf8' },
+  { id:'theme-warm-cream', name:'فاتح دافئ فائق الوضوح', icon:'☀️', bg:'#f7f6f2', panel:'#ffffff', frozen:'#ea580c', approved:'#059669', qdi:'#0284c7' },
+  { id:'theme-pure-black', name:'أسود نقي تباين عالي (OLED)', icon:'🖤', bg:'#000000', panel:'#0e0e11', frozen:'#f59e0b', approved:'#22c55e', qdi:'#06b6d4' },
+  { id:'theme-titanium-violet', name:'تيتانيوم ونيلي ملكي', icon:'🔮', bg:'#13111c', panel:'#1e1a2f', frozen:'#ff5252', approved:'#10b981', qdi:'#00e5ff' }
+];
+const THEME_IDS = THEMES.map(t=>t.id);
+
+// Simple relative-luminance check to decide whether the status bar needs
+// dark icons (on a light theme background) or light icons (on a dark one).
+function isColorLight(hex){
+  const c = hex.replace('#','');
+  const r = parseInt(c.substring(0,2),16);
+  const g = parseInt(c.substring(2,4),16);
+  const b = parseInt(c.substring(4,6),16);
+  return (0.299*r + 0.587*g + 0.114*b) / 255 > 0.6;
+}
+
+function applyTheme(themeId){
+  document.body.classList.remove(...THEME_IDS);
+  const theme = THEMES.find(t=>t.id===themeId) || THEMES[0];
+  document.body.classList.add(theme.id);
+  document.getElementById('themeBtn').textContent = theme.icon;
+  renderThemePicker(theme.id);
+  // Adaptive status bar: on first load and on every live theme switch, tell
+  // the native Android side (see AndroidBridge in MainActivity.kt) to match
+  // the status bar color to whichever theme is now active. window.AndroidBridge
+  // only exists inside the real Android app, so this is a silent no-op when
+  // previewing in a regular browser.
+  if(window.AndroidBridge && window.AndroidBridge.setStatusBarColor){
+    try{ window.AndroidBridge.setStatusBarColor(theme.bg, isColorLight(theme.bg)); }catch(e){}
+  }
+}
+async function loadTheme(){
+  let stored = await storageGet('theme-pref');
+  // migrate old stored values from earlier versions of the theme system
+  if(stored === 'light') stored = 'theme-warm-cream';
+  else if(stored === 'dark') stored = 'theme-dark-classic';
+  else if(stored === 'theme-navy-gold') stored = 'theme-dark-classic';
+  else if(stored === 'theme-deep-ocean') stored = 'theme-dark-classic';
+  else if(stored === 'theme-deep-forest') stored = 'theme-dark-classic';
+  applyTheme(THEME_IDS.includes(stored) ? stored : 'theme-dark-classic');
+}
+function currentThemeId(){
+  return THEME_IDS.find(id=>document.body.classList.contains(id)) || 'theme-dark-classic';
+}
+async function setTheme(themeId){
+  applyTheme(themeId);
+  await storageSet('theme-pref', themeId);
+}
+document.getElementById('themeBtn').addEventListener('click', async ()=>{
+  const idx = THEME_IDS.indexOf(currentThemeId());
+  const nextId = THEME_IDS[(idx+1) % THEME_IDS.length];
+  await setTheme(nextId);
+});
+function renderThemePicker(selectedId){
+  const grid = document.getElementById('themeGrid');
+  if(!grid) return;
+  grid.innerHTML = '';
+  THEMES.forEach(theme=>{
+    const opt = document.createElement('div');
+    opt.className = 'theme-option' + (theme.id===selectedId ? ' selected' : '');
+    const swatch = document.createElement('div');
+    swatch.className = 'theme-swatch';
+    [theme.bg, theme.panel, theme.frozen, theme.approved, theme.qdi].forEach(color=>{
+      const s = document.createElement('span');
+      s.style.background = color;
+      swatch.appendChild(s);
+    });
+    const label = document.createElement('div');
+    label.className = 'theme-option-name';
+    label.textContent = theme.icon + ' ' + theme.name;
+    opt.appendChild(swatch);
+    opt.appendChild(label);
+    opt.addEventListener('click', ()=>setTheme(theme.id));
+    grid.appendChild(opt);
+  });
+}
+
+// ============================================================
+// REPORT TAB: quick-preset carton buttons (configurable from Settings) + live QDI preview
+// ============================================================
+let showKrescoLFilters = false; // default hidden — not needed day-to-day, built in for later
+
+async function loadShowKrescoLFilters(){
+  const raw = await storageGet('show-kresco-l-filters-v1');
+  showKrescoLFilters = raw === 'true';
+}
+async function saveShowKrescoLFilters(){
+  await storageSet('show-kresco-l-filters-v1', String(showKrescoLFilters));
+}
+document.getElementById('showKrescoLFiltersToggle').addEventListener('change', async function(){
+  showKrescoLFilters = this.checked;
+  await saveShowKrescoLFilters();
+  syncKrescoLFilterVisibility();
+});
+function syncKrescoLFilterVisibility(){
+  const shiftRow = document.getElementById('shiftLFilterRow');
+  const prodRow = document.getElementById('prodLFilterRow');
+  if(shiftRow) shiftRow.style.display = showKrescoLFilters ? 'block' : 'none';
+  if(prodRow) prodRow.style.display = showKrescoLFilters ? 'block' : 'none';
+}
+
+const DEFAULT_QUICK_PRESETS = [90, 105, 210];
+let QUICK_PRESETS = DEFAULT_QUICK_PRESETS.slice();
+
+async function loadQuickPresets(){
+  const raw = await storageGet('quick-presets-v1');
+  if(raw){
+    try{
+      const parsed = JSON.parse(raw);
+      if(Array.isArray(parsed) && parsed.every(n=>Number.isInteger(n) && n>0)) QUICK_PRESETS = parsed;
+    }catch(e){}
+  }
+}
+async function saveQuickPresets(){ await storageSet('quick-presets-v1', JSON.stringify(QUICK_PRESETS)); }
+
+function renderQuickPresetButtons(){
+  const container = document.getElementById('quickPresetButtons');
+  if(!container) return;
+  container.innerHTML = '';
+  QUICK_PRESETS.forEach(count=>{
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-secondary quick-count-btn';
+    btn.dataset.count = String(count);
+    btn.textContent = String(count);
+    btn.addEventListener('click', ()=>{ document.getElementById('frozenCount').value = btn.dataset.count; });
+    container.appendChild(btn);
+  });
+}
+document.getElementById('clearCountBtn').addEventListener('click', ()=>{ document.getElementById('frozenCount').value = ''; });
+
+function renderQuickPresetsSettings(){
+  document.getElementById('quickPreset1Setting').value = QUICK_PRESETS[0] ?? '';
+  document.getElementById('quickPreset2Setting').value = QUICK_PRESETS[1] ?? '';
+  document.getElementById('quickPreset3Setting').value = QUICK_PRESETS[2] ?? '';
+}
+document.getElementById('saveQuickPresetsBtn').addEventListener('click', async ()=>{
+  const vals = [
+    Number(document.getElementById('quickPreset1Setting').value),
+    Number(document.getElementById('quickPreset2Setting').value),
+    Number(document.getElementById('quickPreset3Setting').value)
+  ];
+  if(vals.some(n=>isNaN(n) || n<=0 || !Number.isInteger(n))){
+    await showAlert('يرجى إدخال ثلاثة أرقام صحيحة أكبر من صفر');
+    return;
+  }
+  QUICK_PRESETS = vals;
+  await saveQuickPresets();
+  renderQuickPresetButtons();
+  flash('copyFlashQuickPresets', '✅ تم حفظ القوالب');
+});
+
+// One tap builds "تم إيقاف {العدد اللي كتبته فوق} كرتونة {الطعم}" + "السبب" جاهزين،
+// فيفضل يكتب بس السبب نفسه. العدد بيتاخد من حقل "عدد الكراتين" مباشرة، فمفيش داعي
+// لكتابته مرتين. القائمة نفسها بتتغيّر مع تغيير الخط المستهدف فوق.
+function renderReportFlavorQuickRow(){
+  const row = document.getElementById('reportFlavorQuickRow');
+  if(!row) return;
+  row.innerHTML = '<span class="hint" style="margin:0;">إدراج سريع (تم إيقاف):</span>';
+  const line = getLine(lineSelect.value);
+  line.flavors.forEach(flavor=>{
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-secondary quick-count-btn';
+    btn.textContent = flavor;
+    btn.addEventListener('click', ()=>{
+      const count = document.getElementById('frozenCount').value.trim();
+      const ta = document.getElementById('reportText');
+      const snippet = `تم إيقاف ${count} كرتونة ${flavor}\nالسبب\n`;
+      const existing = ta.value;
+      const separator = existing && !existing.endsWith('\n') ? '\n' : '';
+      ta.value = existing + separator + snippet;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+    row.appendChild(btn);
+  });
+}
+
+function updateLiveQdiHint(){
+  const hint = document.getElementById('liveQdiHint');
+  const a = Number(document.getElementById('defectA').value)||0;
+  const b = Number(document.getElementById('defectB').value)||0;
+  const c = Number(document.getElementById('defectC').value)||0;
+  if(a===0 && b===0 && c===0){ hint.style.display='none'; return; }
+  const lineId = document.getElementById('lineSelect').value;
+  const sampleSize = getLine(lineId).sampleSize || 200;
+  const qdi = computeQDI({A:a,B:b,C:c}, sampleSize);
+  if(qdi===null){ hint.style.display='none'; return; }
+  hint.style.display = 'block';
+  hint.textContent = `QDI الحالي = ${qdi.toFixed(2)}`;
+}
+['defectA','defectB','defectC'].forEach(id=>{
+  document.getElementById(id).addEventListener('input', updateLiveQdiHint);
+});
+document.getElementById('lineSelect').addEventListener('change', updateLiveQdiHint);
+function syncReportLFieldVisibility(){
+  const isKresco = isKrescoLineId(document.getElementById('lineSelect').value);
+  document.getElementById('reportLFieldWrap').style.display = isKresco ? 'block' : 'none';
+  if(!isKresco) document.getElementById('reportLNumber').value = '';
+}
+document.getElementById('lineSelect').addEventListener('change', syncReportLFieldVisibility);
+
+// ============================================================
+// SAVE REPORT (fix #3: validation, fix #14: double-click prevention)
+// ============================================================
+document.getElementById('saveBtn').addEventListener('click', async ()=>{
+  const saveBtn = document.getElementById('saveBtn');
+  if(saveBtn.disabled) return;
+
+  const frozenCountRaw = document.getElementById('frozenCount').value.trim();
+  const frozenCount = Number(frozenCountRaw)||0;
+  const bodyText = document.getElementById('reportText').value.trim();
+  const defectCounts = {
+    A: Number(document.getElementById('defectA').value.trim())||0,
+    B: Number(document.getElementById('defectB').value.trim())||0,
+    C: Number(document.getElementById('defectC').value.trim())||0
+  };
+
+  if(frozenCountRaw && frozenCount < 0){ await showAlert('عدد كراتين الفروزن لا يمكن أن يكون سالبًا'); return; }
+  if(defectCounts.A<0 || defectCounts.B<0 || defectCounts.C<0){ await showAlert('عدد الأكياس المعيبة لا يمكن أن يكون سالبًا'); return; }
+  if(frozenCountRaw && !Number.isInteger(frozenCount)){ await showAlert('عدد كراتين الفروزن يجب أن يكون رقمًا صحيحًا بدون كسور'); return; }
+  if(!Number.isInteger(defectCounts.A) || !Number.isInteger(defectCounts.B) || !Number.isInteger(defectCounts.C)){ await showAlert('عدد الأكياس المعيبة يجب أن يكون رقمًا صحيحًا بدون كسور'); return; }
+  if(!bodyText){ await showAlert('يرجى إدخال نص التقرير'); return; }
+
+  saveBtn.disabled = true;
+  const originalLabel = saveBtn.textContent;
+  saveBtn.textContent = '⏳ جاري الحفظ...';
+
+  try{
+    const line = getLine(lineSelect.value);
+    const qdi = computeQDI(defectCounts, line.sampleSize || 200);
+    const lFieldVal = Number(document.getElementById('reportLNumber').value.trim())||null;
+    const lNumber = isKrescoLineId(lineSelect.value) ? (lFieldVal || extractLNumber(bodyText)) : null;
+    const text = buildEntryText(line.label, bodyText, qdi, lNumber);
+
+    // copy FIRST, before any other awaits, so the click gesture is still valid for the clipboard API
+    const copied = await copyText(text);
+    flash('copyFlash1', copied ? '✅ تم نسخ التقرير — جاهز للصق على واتساب' : '⚠️ يرجى الضغط على زر النسخ اليدوي أدناه');
+
+    const manualBtn = document.getElementById('manualCopyReport');
+    manualBtn.style.display = 'block';
+    manualBtn.onclick = async ()=>{
+      const ok = await copyText(text);
+      flash('copyFlash1', ok ? '✅ تم نسخ التقرير' : '⚠️ يرجى تحديد النص يدويًا ونسخه (اضغط مطولًا ثم اختر نسخ)');
+    };
+
+    const period = getShiftPeriod();
+    entries.push({
+      id: Date.now(),
+      frozenCount, text,
+      rawText: bodyText,
+      defectCounts,
+      lineId: lineSelect.value,
+      lNumber,
+      period,
+      time: new Date().toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})
+    });
+    await saveEntries();
+
+    // The form clears as soon as the entry is actually saved — not contingent
+    // on every secondary UI refresh below succeeding, so a hiccup in any one
+    // of them can never leave the form stuck with yesterday's text in it.
+    document.getElementById('defectA').value='';
+    document.getElementById('defectB').value='';
+    document.getElementById('defectC').value='';
+    document.getElementById('frozenCount').value='';
+    document.getElementById('reportText').value='';
+    document.getElementById('reportLNumber').value='';
+
+    [renderEntries, updateShiftStats, updateProdStats, saveHourlyBackup, checkShiftMismatch, checkDuplicates, checkZeroFrozen].forEach(fn=>{
+      try{ fn(); } catch(e){ console.error(`post-save step "${fn.name}" failed:`, e); }
+    });
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = originalLabel;
+  }
+});
+
+// ============================================================
+// RENDER ENTRIES (fix #2 escaping, fix #9 numbering)
+// ============================================================
+let editingId = null;
+
+// Log L filter: multi-select, always visible (no settings toggle), only ever
+// restricts Kresco-line entries — non-Kresco entries are never hidden by it.
+function renderLogLFilterRow(){
+  const container = document.getElementById('logLFilterRow');
+  if(!container) return;
+  const previouslySelected = [...container.querySelectorAll('.log-l-filter-chip.active')].map(el=>Number(el.dataset.lnum));
+  const distinctLs = [...new Set(entries.filter(en=>isKrescoLineId(en.lineId) && en.lNumber!=null).map(en=>en.lNumber))].sort((a,b)=>a-b);
+  container.innerHTML = '';
+  if(distinctLs.length===0) return;
+  const label = document.createElement('span');
+  label.className = 'hint';
+  label.style.cssText = 'margin:0; align-self:center;';
+  label.textContent = 'فلتر L:';
+  container.appendChild(label);
+  distinctLs.forEach(n=>{
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'log-l-filter-chip';
+    chip.dataset.lnum = String(n);
+    if(previouslySelected.includes(n)) chip.classList.add('active');
+    chip.textContent = 'L' + n;
+    chip.addEventListener('click', ()=>{
+      chip.classList.toggle('active');
+      renderEntries();
+    });
+    container.appendChild(chip);
+  });
+}
+function getSelectedLFilters(){
+  return [...document.querySelectorAll('.log-l-filter-chip.active')].map(el=>Number(el.dataset.lnum));
+}
+
+// Same line-filter + search + L-filter logic used by the entries list below
+// AND by the "نسخ كل تقارير الوردية" button — so copying always matches
+// exactly what's currently shown on screen, not the full unfiltered log.
+function getVisibleLogEntries(){
+  const filterLineId = document.getElementById('logLineFilter').value;
+  const searchTerm = document.getElementById('logSearchInput').value.trim().toLowerCase();
+  const selectedLs = getSelectedLFilters();
+  return entries.filter(en=>{
+    if(filterLineId && en.lineId !== filterLineId) return false;
+    if(selectedLs.length>0 && isKrescoLineId(en.lineId) && !selectedLs.includes(en.lNumber)) return false;
+    if(searchTerm){
+      const lineLabel = getLine(en.lineId).label.toLowerCase();
+      const textMatch = (en.text||'').toLowerCase().includes(searchTerm);
+      const lineMatch = lineLabel.includes(searchTerm);
+      if(!textMatch && !lineMatch) return false;
+    }
+    return true;
+  });
+}
+function renderEntries(){
+  renderLogTabCountBadge(); // stays the TOTAL count of every report in the log, unaffected by filters
+  renderLogLFilterRow();
+
+  const list = document.getElementById('entriesList');
+  const visibleEntries = getVisibleLogEntries();
+
+  // The badge next to "تقارير الوردية الحالية" shows the count of reports that
+  // match the current filter/search — the full log's count when the filter is
+  // "جميع الخطوط", or just that one line's count once you filter to it.
+  const badge = document.getElementById('logCountBadge');
+  if(badge) badge.textContent = visibleEntries.length;
+
+  if(entries.length===0){
+    list.innerHTML = '<div class="empty">لا توجد تقارير مسجّلة في هذه الوردية بعد</div>';
+    return;
+  }
+
+  if(visibleEntries.length===0){
+    list.innerHTML = '<div class="empty">لا توجد تقارير مطابقة لبحثك/الفلتر الحالي</div>';
+    return;
+  }
+  list.innerHTML = '';
+
+  const duplicateIds = new Set();
+  findDuplicateGroups().forEach(g=>g.forEach(item=>duplicateIds.add(item.en.id)));
+
+  visibleEntries.slice().reverse().forEach((en)=>{
+    const chronoNum = entries.indexOf(en)+1;
+    const div = document.createElement('div');
+    const classes = ['entry'];
+    if(duplicateIds.has(en.id)) classes.push('duplicate');
+    if(Number(en.frozenCount)===0) classes.push('zero-frozen');
+    if(isKrescoLineId(en.lineId) && !en.lNumber) classes.push('missing-l');
+    if(editingId === en.id) classes.push('editing');
+    div.className = classes.join(' ');
+
+    if(editingId === en.id){
+      const lineOptsHtml = LINES.map(l=>`<option value="${escapeHtml(l.id)}" ${l.id===en.lineId?'selected':''}>${escapeHtml(l.label)}</option>`).join('');
+      const dc = en.defectCounts || {A:0,B:0,C:0};
+      const rawTextValue = en.rawText != null ? en.rawText : en.text;
+      const isEditKresco = isKrescoLineId(en.lineId);
+      div.innerHTML = `
+        <label>الخط</label>
+        <select class="edit-line">${lineOptsHtml}</select>
+        <div class="edit-l-wrap" style="display:${isEditKresco?'block':'none'};">
+          <label>L (رقم الوحدة الفرعية)</label>
+          <input type="number" min="1" class="edit-l-number" value="${en.lNumber!=null?escapeHtml(en.lNumber):''}">
+        </div>
+        <label>عدد كراتين الفروزن</label>
+        <input type="number" min="0" class="edit-count" value="${escapeHtml(en.frozenCount)}">
+        <label>نص التقرير</label>
+        <textarea class="edit-text">${escapeHtml(rawTextValue)}</textarea>
+        <label>عدد الأكياس المعيبة حسب النوع (اختياري)</label>
+        <div class="row3" dir="ltr">
+          <div><label style="text-align:center;">A</label><input type="number" min="0" class="edit-defect-a" value="${escapeHtml(dc.A||0)}"></div>
+          <div><label style="text-align:center;">B</label><input type="number" min="0" class="edit-defect-b" value="${escapeHtml(dc.B||0)}"></div>
+          <div><label style="text-align:center;">C</label><input type="number" min="0" class="edit-defect-c" value="${escapeHtml(dc.C||0)}"></div>
+        </div>
+        <div class="row2">
+          <button class="btn btn-approved edit-save">✅ حفظ التعديل</button>
+          <button class="btn btn-secondary edit-cancel">إلغاء</button>
+        </div>
+      `;
+      list.appendChild(div);
+
+      const lineSel = div.querySelector('.edit-line');
+      lineSel.addEventListener('change', ()=>{
+        div.querySelector('.edit-l-wrap').style.display = isKrescoLineId(lineSel.value) ? 'block' : 'none';
+      });
+      div.querySelector('.edit-cancel').addEventListener('click', ()=>{
+        editingId = null;
+        renderEntries();
+      });
+      div.querySelector('.edit-save').addEventListener('click', async ()=>{
+        const newRawText = div.querySelector('.edit-text').value.trim();
+        const newCount = Number(div.querySelector('.edit-count').value.trim())||0;
+        const newDefects = {
+          A: Number(div.querySelector('.edit-defect-a').value.trim())||0,
+          B: Number(div.querySelector('.edit-defect-b').value.trim())||0,
+          C: Number(div.querySelector('.edit-defect-c').value.trim())||0
+        };
+        if(newCount < 0){ await showAlert('عدد الكراتين لا يمكن أن يكون سالبًا'); return; }
+        if(newDefects.A<0 || newDefects.B<0 || newDefects.C<0){ await showAlert('عدد الأكياس المعيبة لا يمكن أن يكون سالبًا'); return; }
+        if(!Number.isInteger(newCount)){ await showAlert('عدد الكراتين يجب أن يكون رقمًا صحيحًا بدون كسور'); return; }
+        if(!Number.isInteger(newDefects.A) || !Number.isInteger(newDefects.B) || !Number.isInteger(newDefects.C)){ await showAlert('عدد الأكياس المعيبة يجب أن يكون رقمًا صحيحًا بدون كسور'); return; }
+        if(!newRawText){ await showAlert('لا يمكن أن يكون نص التقرير فارغًا'); return; }
+        const editLFieldVal = Number(div.querySelector('.edit-l-number').value.trim())||null;
+        const newLNumber = isKrescoLineId(lineSel.value) ? (editLFieldVal || extractLNumber(newRawText)) : null;
+        const idx = entries.findIndex(e=>e.id===en.id);
+        if(idx>-1){
+          const newLine = getLine(lineSel.value);
+          const newQdi = computeQDI(newDefects, newLine.sampleSize || 200);
+          const newFullText = buildEntryText(newLine.label, newRawText, newQdi, newLNumber);
+          entries[idx] = { ...entries[idx], text:newFullText, rawText:newRawText, frozenCount:newCount, lineId: lineSel.value, lNumber:newLNumber, defectCounts:newDefects };
+        }
+        editingId = null;
+        await saveEntries();
+        [renderEntries, updateShiftStats, updateProdStats, checkShiftMismatch, checkDuplicates, checkZeroFrozen].forEach(fn=>{
+          try{ fn(); } catch(e){ console.error(`post-edit step "${fn.name}" failed:`, e); }
+        });
+      });
+      return;
+    }
+
+    const lineLabel = getLine(en.lineId).label;
+    const lBadge = isKrescoLineId(en.lineId)
+      ? (en.lNumber ? ` <span class="l-badge">L${escapeHtml(en.lNumber)}</span>` : ' <span class="l-badge l-badge-missing">L؟</span>')
+      : '';
+    div.innerHTML = `
+      <div class="entry-body">
+        <div class="entry-top">
+          <b><span class="entry-num">#${chronoNum}</span>${escapeHtml(en.frozenCount)} كرتونة — ${escapeHtml(lineLabel)}${lBadge}</b>
+        </div>
+        <div class="entry-text">${escapeHtml(en.text)}</div>
+        <div class="entry-time">${escapeHtml(en.time)}${en.period ? ' • ' + escapeHtml(periodLabel(en.period)) : ''}</div>
+        <div class="copy-flash" id="flash-${en.id}"></div>
+      </div>
+      <div class="entry-actions-col">
+        <button class="entry-del entry-copy" data-id="${en.id}" title="نسخ">📋</button>
+        <button class="entry-del entry-edit" data-id="${en.id}" title="تعديل">✏️</button>
+        <button class="entry-del" data-id="${en.id}" title="حذف">🗑️</button>
+      </div>
+    `;
+    list.appendChild(div);
+  });
+
+  document.querySelectorAll('.entry-copy').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const id = Number(btn.dataset.id);
+      const en = entries.find(e=>e.id===id);
+      if(!en) return;
+      const ok = await copyText(en.text);
+      const flashEl = document.getElementById('flash-'+id);
+      if(flashEl){
+        flashEl.textContent = ok ? '✅ تم النسخ' : '⚠️ يرجى تحديد النص يدويًا ونسخه';
+        setTimeout(()=>{ flashEl.textContent=''; }, 3000);
+      }
+    });
+  });
+  document.querySelectorAll('.entry-edit').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      editingId = Number(btn.dataset.id);
+      renderEntries();
+    });
+  });
+  document.querySelectorAll('.entry-del:not(.entry-edit):not(.entry-copy)').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      if(!(await showConfirm('سيتم حذف هذا التقرير. هل أنت متأكد؟'))) return;
+      entries = entries.filter(e=>e.id!==Number(btn.dataset.id));
+      await saveEntries();
+      renderEntries();
+      updateShiftStats();
+      updateProdStats();
+      checkShiftMismatch();
+      checkDuplicates();
+    checkZeroFrozen();
+    });
+  });
+}
+
+document.getElementById('clearShiftBtn').addEventListener('click', async ()=>{
+  if(await showConfirm('سيتم حذف جميع تقارير الوردية الحالية. يمكن التراجع عن هذا لمدة 30 دقيقة من هذه الصفحة نفسها. هل أنت متأكد؟')){
+    if(entries.length>0){
+      await storageSet('shift-reset-backup', JSON.stringify({ entries, time: Date.now() }));
+    }
+    entries = [];
+    dismissedMismatchSignature = null;
+    dismissedDuplicateSignature = null;
+    shiftManuallyOverridden = false;
+    await saveEntries();
+    await storageSet('hourly-backup', '');
+    renderEntries();
+    updateShiftStats();
+    updateProdStats();
+    renderBackupInfo();
+    renderResetBackupInfo();
+    checkShiftMismatch();
+    checkDuplicates();
+    checkZeroFrozen();
+  }
+});
+
+// ============================================================
+// SHARE WITH COLLEAGUES: bulk copy / paste-merge with review screen (fix #6)
+// ============================================================
+document.getElementById('copyAllBtn').addEventListener('click', async ()=>{
+  if(entries.length===0){ await showAlert('لا توجد تقارير في السجل لنسخها'); return; }
+  const visible = getVisibleLogEntries();
+  if(visible.length===0){ await showAlert('لا توجد تقارير مطابقة للفلتر/البحث الحالي لنسخها'); return; }
+  const blob = visible.map(en=>en.text).join('\n'+SHORT_DIVIDER+'\n');
+  const ok = await copyText(blob);
+  const isFiltered = visible.length !== entries.length;
+  const msg = isFiltered ? `✅ تم نسخ ${visible.length} تقرير (حسب الفلتر/البحث الحالي)` : '✅ تم نسخ جميع التقارير';
+  flash('copyFlashAll', ok ? msg : '⚠️ يرجى تحديد النص ونسخه يدويًا');
+});
+
+document.getElementById('showMergeBtn').addEventListener('click', ()=>{
+  const box = document.getElementById('mergeBox');
+  box.style.display = box.style.display==='none' ? 'block' : 'none';
+});
+
+function normalizeDigits(str){
+  const arDigits = '٠١٢٣٤٥٦٧٨٩';
+  return str.replace(/[٠-٩]/g, d => arDigits.indexOf(d));
+}
+
+// Matches WhatsApp's export/copy prefix, e.g. "[03/09, 3:48 pm] Mohamed Abdallah: " —
+// the "[^:\n]+" sender segment also matches a phone number shown instead of a saved
+// contact name, so both cases are stripped the same way. Also matches the Arabic-
+// WhatsApp format, which differs in three ways: Arabic-Indic digits (٠-٩), no comma
+// between date and time, and ص/م instead of am/pm.
+const WHATSAPP_HEADER_RE = /\[[\d٠-٩]{1,2}\/[\d٠-٩]{1,2}(?:\/[\d٠-٩]{2,4})?,?\s*[\d٠-٩]{1,2}:[\d٠-٩]{2}\s*(?:am|pm|AM|PM|ص|م)?\]\s*[^:\n]+:\s*/g;
+
+// Arabic WhatsApp also wraps the date and phone number in invisible bidi control
+// characters (for correct right-to-left rendering) that would otherwise sit inside
+// the matched header and break it. Stripped once up front so every regex below
+// (and the line/body extraction that follows) only ever sees plain text.
+function stripBidiControlChars(text){
+  return text.replace(/[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]/g, '');
+}
+
+function splitMergeBlocks(raw){
+  raw = stripBidiControlChars(raw);
+  // Fix #2: previously this only stripped the WhatsApp header when 2+ consecutive
+  // messages were pasted (waParts.length > 1). Pasting a single WhatsApp message —
+  // the far more common case — left the "[date, time] name/number: " prefix stuck
+  // to the saved report. We now check whether a header is present at all, not how
+  // many segments splitting produced.
+  const hasWaHeader = WHATSAPP_HEADER_RE.test(raw);
+  WHATSAPP_HEADER_RE.lastIndex = 0; // reset — the regex has the /g flag, and .test() advances lastIndex
+  if(hasWaHeader){
+    return raw.split(WHATSAPP_HEADER_RE).map(b=>b.trim()).filter(Boolean);
+  }
+  return raw.split(/[━_\-]{5,}/).map(b=>b.trim()).filter(Boolean);
+}
+
+// Reads a block's first line as a header if it's wrapped in a single pair of
+// asterisks (*...*), the way this app — and colleagues pasting from it — always
+// writes a line-name header. Returns the matched line's id when it exactly matches
+// one of LINES (null otherwise, caller falls back to the selected line), and the
+// body with that header line removed either way: whoever wrote it already put a
+// header on it, and we add a fresh one back on save (see below), so leaving the
+// original in place would print the line name twice in the final shift report.
+function extractLineAndBody(block){
+  const match = block.match(/^\*([^*\n]+)\*[ \t]*\n+/);
+  if(!match) return { lineId: null, body: block };
+  const headerLabel = match[1].trim();
+  const found = LINES.find(l => l.label.trim() === headerLabel || (l.aliases||[]).some(a=>a.trim()===headerLabel));
+  return { lineId: found ? found.id : null, body: block.slice(match[0].length).trim() };
+}
+
+document.getElementById('doMergeBtn').addEventListener('click', async ()=>{
+  const raw = normalizeDigits(document.getElementById('mergeTextarea').value.trim());
+  if(!raw){ await showAlert('يرجى لصق التقارير أولًا'); return; }
+  const blocks = splitMergeBlocks(raw);
+  if(blocks.length===0){ await showAlert('تعذّر العثور على تقارير في هذا النص'); return; }
+
+  const period = getShiftPeriod();
+  let totalFrozen = 0;
+  blocks.forEach(block=>{
+    const match = block.match(/(\d+)\s*كرتون/);
+    const frozenCount = match ? Number(match[1]) : 0;
+    totalFrozen += frozenCount;
+    const { lineId: detectedLineId, body } = extractLineAndBody(block);
+    const finalLineId = detectedLineId || lineSelect.value;
+    const line = getLine(finalLineId);
+    const lNumber = isKrescoLineId(finalLineId) ? extractLNumber(block) : null;
+    entries.push({
+      id: Date.now()+Math.random(),
+      frozenCount,
+      text: buildEntryText(line.label, body, null, lNumber),
+      rawText: body,
+      lineId: finalLineId,
+      lNumber,
+      period,
+      time: new Date().toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})
+    });
+  });
+
+  await saveEntries();
+
+  document.getElementById('mergeTextarea').value = '';
+  document.getElementById('mergeBox').style.display = 'none';
+
+  [renderEntries, updateShiftStats, updateProdStats, saveHourlyBackup, checkShiftMismatch, checkDuplicates, checkZeroFrozen].forEach(fn=>{
+    try{ fn(); } catch(e){ console.error(`post-merge step "${fn.name}" failed:`, e); }
+  });
+
+  await showAlert(`تمت إضافة ${blocks.length} تقرير — إجمالي الفروزن: ${totalFrozen} كرتونة`);
+});
+
+// ============================================================
+// SETTINGS: hourly backup + 30-min undo net
+// ============================================================
+async function saveHourlyBackup(){
+  await storageSet('hourly-backup', JSON.stringify({ entries, time: Date.now() }));
+  renderBackupInfo();
+}
+// Fix #5: a real time-based backup, kept fully silent/invisible — no toast, no
+// indicator — in addition to the existing save-on-new-report/merge triggers.
+setInterval(saveHourlyBackup, 60*60*1000);
+async function renderBackupInfo(){
+  const raw = await storageGet('hourly-backup');
+  const el = document.getElementById('backupInfo');
+  if(!el) return;
+  if(raw){
+    try{
+      const data = JSON.parse(raw);
+      const d = new Date(data.time);
+      el.textContent = `آخر نسخة احتياطية: ${d.toLocaleDateString('ar-EG')} ${d.toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})} — (${data.entries.length} تقرير)`;
+    }catch(e){ el.textContent = 'لا توجد نسخة احتياطية محفوظة بعد'; }
+  } else {
+    el.textContent = 'لا توجد نسخة احتياطية محفوظة بعد';
+  }
+}
+document.getElementById('restoreBackupBtn').addEventListener('click', async ()=>{
+  const raw = await storageGet('hourly-backup');
+  if(!raw){ await showAlert('لا توجد نسخة احتياطية محفوظة'); return; }
+  try{
+    const data = JSON.parse(raw);
+    if(await showConfirm(`سيتم استرجاع ${data.entries.length} تقرير من النسخة الاحتياطية، وسيحل محل السجل الحالي. هل أنت متأكد؟`)){
+      entries = data.entries;
+      await saveEntries();
+      renderEntries();
+      updateShiftStats();
+      updateProdStats();
+      checkShiftMismatch();
+      checkDuplicates();
+    checkZeroFrozen();
+      await showAlert('تم استرجاع النسخة الاحتياطية بنجاح');
+    }
+  }catch(e){ await showAlert('حدثت مشكلة أثناء استرجاع النسخة الاحتياطية'); }
+});
+
+const SHIFT_RESET_GRACE_MS = 30*60*1000;
+async function checkAndExpireResetBackup(){
+  const raw = await storageGet('shift-reset-backup');
+  if(!raw) return null;
+  try{
+    const data = JSON.parse(raw);
+    if(Date.now() - data.time > SHIFT_RESET_GRACE_MS){
+      await storageSet('shift-reset-backup', '');
+      return null;
+    }
+    return data;
+  }catch(e){ return null; }
+}
+async function renderResetBackupInfo(){
+  const infoEl = document.getElementById('resetBackupInfo');
+  const clearBlock = document.getElementById('shiftClearBlock');
+  const restoreBlock = document.getElementById('shiftRestoreBlock');
+  if(!infoEl) return;
+  const data = await checkAndExpireResetBackup();
+  if(data){
+    const remainingMs = SHIFT_RESET_GRACE_MS - (Date.now() - data.time);
+    const remainingMin = Math.max(1, Math.ceil(remainingMs/60000));
+    infoEl.textContent = `يمكن استرجاع الوردية المحذوفة (${data.entries.length} تقرير) لمدة ${remainingMin} دقيقة أخرى تقريبًا.`;
+    if(clearBlock) clearBlock.style.display = 'none';
+    if(restoreBlock) restoreBlock.style.display = 'block';
+  } else {
+    if(clearBlock) clearBlock.style.display = 'block';
+    if(restoreBlock) restoreBlock.style.display = 'none';
+  }
+}
+document.getElementById('restoreResetBackupBtn').addEventListener('click', async ()=>{
+  const data = await checkAndExpireResetBackup();
+  if(!data){ await showAlert('انتهت مدة التراجع، ولم يعد بالإمكان استرجاع هذه الوردية'); renderResetBackupInfo(); return; }
+  if(!(await showConfirm(`سيتم استرجاع ${data.entries.length} تقرير من الوردية المحذوفة، وسيحل محل السجل الحالي. هل أنت متأكد؟`))) return;
+  entries = data.entries;
+  await saveEntries();
+  await storageSet('shift-reset-backup', '');
+  renderEntries();
+  updateShiftStats();
+  updateProdStats();
+  checkShiftMismatch();
+  checkDuplicates();
+    checkZeroFrozen();
+  renderResetBackupInfo();
+  await showAlert('تم استرجاع الوردية المحذوفة بنجاح');
+});
+setInterval(renderResetBackupInfo, 60*1000);
+
+// ============================================================
+// REPORT TEMPLATE — fixed/non-editable by request: exposing this as a
+// user-editable setting risked someone breaking the report format by
+// mistake, so the shape below is now permanent.
+// ============================================================
+const SHORT_DIVIDER = '━━━━━━━━━━━━━━━';
+const DEFAULT_TEMPLATE =
+`*تقرير فحص {{line}} | الوردية {{shift}}*
+*{{date}}*
+
+{{approved_lines}}
+✅ *Approved*
+
+{{stats_block}}
+
+❌ *Frozen*
+{{frozen_block}}`;
+const reportTemplate = DEFAULT_TEMPLATE;
+// Every saved entry carries its own "*Line*" header (added on save so it can be
+// copied and sent on its own — see buildEntryText). The shift report already has
+// ONE header for the whole line at the top, so that per-entry header is dropped
+// here when folding entries into the "Frozen" section, or the line name would show
+// up twice — once at the top, once inside every single entry underneath it.
+function stripLeadingHeader(text){
+  return text.replace(/^\*[^*\n]+\*[ \t]*\n+/, '');
+}
+function applyTemplate(template, data){
+  return template
+    .split('{{line}}').join(data.line)
+    .split('{{shift}}').join(data.shift)
+    .split('{{date}}').join(data.date)
+    .split('{{approved_lines}}').join(data.approvedLines)
+    .split('{{stats_block}}').join(data.statsBlock)
+    .split('{{frozen_block}}').join(data.frozenBlock);
+}
+
+// ============================================================
+// SHIFT TAB STATS (fix #12: filter by line, fix #15: Zero Frozen, fix #16: per-row pallet)
+// ============================================================
+function currentDivisorForLine(lineId){ return getLine(lineId).pallet; }
+
+function renderShiftLFilterChips(){
+  const container = document.getElementById('shiftLFilterChips');
+  const wrap = document.getElementById('shiftLFilterRow');
+  if(!container || !wrap) return;
+  const lineId = shiftLineSelect.value;
+  if(!showKrescoLFilters || !isKrescoLineId(lineId)){
+    wrap.style.display = 'none';
+    container.innerHTML = '';
+    return;
+  }
+  const previouslySelected = [...container.querySelectorAll('.log-l-filter-chip.active')].map(el=>Number(el.dataset.lnum));
+  const distinctLs = [...new Set(entries.filter(en=>en.lineId===lineId && en.lNumber!=null).map(en=>en.lNumber))].sort((a,b)=>a-b);
+  container.innerHTML = '';
+  wrap.style.display = 'block';
+  distinctLs.forEach(n=>{
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'log-l-filter-chip';
+    chip.dataset.lnum = String(n);
+    if(previouslySelected.includes(n)) chip.classList.add('active');
+    chip.textContent = 'L' + n;
+    chip.addEventListener('click', ()=>{
+      chip.classList.toggle('active');
+      updateShiftStats();
+    });
+    container.appendChild(chip);
+  });
+}
+function getShiftLFilterSelection(){
+  return [...document.querySelectorAll('#shiftLFilterChips .log-l-filter-chip.active')].map(el=>Number(el.dataset.lnum));
+}
+
+function updateShiftStats(){
+  syncShiftAutoFields();
+  const lineId = shiftLineSelect.value;
+  renderShiftLFilterChips();
+  const hintEl = document.getElementById('divisorHint');
+  if(hintEl) hintEl.textContent = `الافتراضي لهذا الخط: ${currentDivisorForLine(lineId)} كرتونة/بالتة — يمكن تعديله لكل طعم على حدة`;
+
+  const rows = getFlavorRows();
+  const totalProduction = rows.reduce((s,r)=>s+r.production, 0);
+  const totalPallets = rows.reduce((s,r)=>s + (r.production ? roundBale(r.production/(r.pallet||90)) : 0), 0);
+  const filteredEntries = entries.filter(e=>e.lineId===lineId);
+  const frozenTotal = filteredEntries.reduce((s,e)=>s+e.frozenCount, 0);
+  const pct = totalProduction ? ((frozenTotal/totalProduction)*100).toFixed(1) : '—';
+
+  document.getElementById('statPallets').textContent = totalProduction ? totalPallets : '—';
+  document.getElementById('statFrozenTotal').textContent = frozenTotal;
+  document.getElementById('statFrozenPct').textContent = pct==='—' ? '—' : pct+'%';
+  document.getElementById('statReportsCount').textContent = filteredEntries.length;
+}
+
+document.getElementById('generateShiftBtn').addEventListener('click', async ()=>{
+  const genBtn = document.getElementById('generateShiftBtn');
+  if(genBtn.disabled) return;
+
+  const lineId = shiftLineSelect.value;
+  const line = getLine(lineId);
+  const shiftName = document.getElementById('shiftName').value;
+  const dateStr = document.getElementById('reportDate').value.trim() || autoDateString();
+  const rows = getFlavorRows().filter(r=>r.production>0);
+
+  if(rows.length===0){ await showAlert('يرجى إدخال إنتاجية طعم واحد على الأقل'); return; }
+
+  const totalProduction = rows.reduce((s,r)=>s+r.production, 0);
+  const totalPallets = rows.reduce((s,r)=>s+roundBale(r.production/(r.pallet||90)), 0);
+  const filteredEntries = entries.filter(e=>e.lineId===lineId);
+  const frozenTotal = filteredEntries.reduce((s,e)=>s+e.frozenCount, 0);
+
+  if(frozenTotal > totalProduction){
+    await showAlert('إجمالي الفروزن أكبر من إجمالي الإنتاجية — يرجى مراجعة الأرقام قبل توليد التقرير');
+    return;
+  }
+
+  genBtn.disabled = true;
+  const originalLabel = genBtn.textContent;
+  genBtn.textContent = '⏳ جاري التوليد...';
+
+  try{
+    const pct = ((frozenTotal/totalProduction)*100).toFixed(1);
+    const prefix = line.label.includes('Kresco') ? 'كريسكو ' : '';
+
+    let approvedLines = '';
+    rows.forEach(r=>{
+      const pallets = roundBale(r.production/(r.pallet||90));
+      approvedLines += `*${pallets} بالته ${prefix}${r.flavor}*\n`;
+    });
+    approvedLines = approvedLines.trim();
+
+    const isKresco = isKrescoLineId(lineId);
+    const shiftSelectedLs = isKresco ? getShiftLFilterSelection() : [];
+
+    const lTotalLines = [];
+    if(isKresco){
+      const lTotals = {};
+      filteredEntries.forEach(en=>{
+        if(en.lNumber == null) return;
+        if(shiftSelectedLs.length>0 && !shiftSelectedLs.includes(en.lNumber)) return;
+        lTotals[en.lNumber] = (lTotals[en.lNumber]||0) + en.frozenCount;
+      });
+      Object.keys(lTotals).map(Number).sort((a,b)=>a-b).forEach(n=>{
+        lTotalLines.push(`*"L ${n}" Total frozen:* ${lTotals[n]} MB`);
+      });
+    }
+
+    const statsBlock = [
+      `*Total production:* ${totalProduction} MB`,
+      `*Total pallets:* ${totalPallets}`,
+      `*Frozen percentage:* ${pct}%`,
+      `*Total Frozen Boxes:* ${frozenTotal} MB`,
+      ...(lTotalLines.length>0 ? ['', ...lTotalLines] : [])
+    ].join('\n');
+
+    // The L filter only narrows which raw reports are listed below and which
+    // per-L lines appear above — Total production/pallets/Frozen Boxes/
+    // percentage always reflect the whole line, since production is entered
+    // per flavor (not per L) and there's no sound way to split those by L.
+    const frozenBlockEntries = (isKresco && shiftSelectedLs.length>0)
+      ? filteredEntries.filter(en=>shiftSelectedLs.includes(en.lNumber))
+      : filteredEntries;
+
+    let frozenBlock;
+    if(frozenBlockEntries.length===0){
+      frozenBlock = '*Zero Frozen*';
+    } else {
+      frozenBlock = SHORT_DIVIDER + '\n' + frozenBlockEntries.map(en=>stripLeadingHeader(en.text)).join('\n'+SHORT_DIVIDER+'\n');
+    }
+
+    const txt = applyTemplate(reportTemplate, {
+      line: line.label, shift: shiftName, date: dateStr,
+      approvedLines, statsBlock, frozenBlock
+    });
+
+    const box = document.getElementById('shiftPreviewBox');
+    box.style.display = 'block';
+    box.textContent = txt;
+
+    const manualBtn = document.getElementById('manualCopyShift');
+    manualBtn.style.display = 'block';
+    manualBtn.onclick = async ()=>{
+      const ok = await copyText(txt);
+      flash('copyFlash2', ok ? '✅ تم نسخ تقرير الوردية' : '⚠️ يرجى تحديد النص من المربع ونسخه يدويًا (اضغط مطولًا ثم اختر نسخ)');
+    };
+
+    const copied = await copyText(txt);
+    flash('copyFlash2', copied ? '✅ تم نسخ تقرير الوردية بالكامل — جاهز للصق على واتساب' : '⚠️ يرجى الضغط على زر النسخ اليدوي أدناه');
+  } finally {
+    genBtn.disabled = false;
+    genBtn.textContent = originalLabel;
+  }
+});
+
+// ============================================================
+// PRODUCTIVITY TAB (fix #12: filter by line)
+// ============================================================
+function truncatedPct(part, whole){
+  if(!whole) return null;
+  return Math.floor((part/whole*100)*10)/10;
+}
+function renderProdLFilterSelect(){
+  const wrap = document.getElementById('prodLFilterRow');
+  const sel = document.getElementById('prodLSelect');
+  if(!wrap || !sel) return;
+  const lineId = prodLineSelect.value;
+  if(!showKrescoLFilters || !isKrescoLineId(lineId)){
+    wrap.style.display = 'none';
+    sel.innerHTML = '<option value="">الخط كله</option>';
+    return;
+  }
+  const prev = sel.value;
+  const distinctLs = [...new Set(entries.filter(en=>en.lineId===lineId && en.lNumber!=null).map(en=>en.lNumber))].sort((a,b)=>a-b);
+  sel.innerHTML = '<option value="">الخط كله</option>' + distinctLs.map(n=>`<option value="${n}">L${n}</option>`).join('');
+  if([...sel.options].some(o=>o.value===prev)) sel.value = prev;
+  wrap.style.display = 'block';
+}
+document.getElementById('prodLSelect').addEventListener('change', updateProdStats);
+
+function updateProdStats(){
+  const lineId = prodLineSelect.value;
+  renderProdLFilterSelect();
+  const production = Number(document.getElementById('prodProduction').value.trim())||0;
+  const selectedL = (showKrescoLFilters && isKrescoLineId(lineId) && document.getElementById('prodLSelect').value)
+    ? Number(document.getElementById('prodLSelect').value) : null;
+  const filteredEntries = entries.filter(e=>e.lineId===lineId && (selectedL==null || e.lNumber===selectedL));
+  const frozenTotal = filteredEntries.reduce((s,e)=>s+e.frozenCount, 0);
+  const pct = truncatedPct(frozenTotal, production);
+
+  document.getElementById('prodFrozenNum').textContent = frozenTotal;
+  document.getElementById('prodPct').textContent = pct===null ? '—' : pct.toFixed(1)+'%';
+}
+document.getElementById('prodProduction').addEventListener('input', updateProdStats);
+
+document.getElementById('generateProdBtn').addEventListener('click', async ()=>{
+  const genBtn = document.getElementById('generateProdBtn');
+  if(genBtn.disabled) return;
+
+  const production = Number(document.getElementById('prodProduction').value.trim())||0;
+  if(production < 0){ await showAlert('الإنتاجية لا يمكن أن تكون سالبة'); return; }
+  if(!production){ await showAlert('يرجى إدخال الإنتاجية'); return; }
+
+  const lineId = prodLineSelect.value;
+  const selectedL = (showKrescoLFilters && isKrescoLineId(lineId) && document.getElementById('prodLSelect').value)
+    ? Number(document.getElementById('prodLSelect').value) : null;
+  const filteredEntries = entries.filter(e=>e.lineId===lineId && (selectedL==null || e.lNumber===selectedL));
+  const frozenTotal = filteredEntries.reduce((s,e)=>s+e.frozenCount, 0);
+
+  if(frozenTotal > production){
+    await showAlert('إجمالي الفروزن أكبر من الإنتاجية المدخلة — يرجى مراجعة الأرقام');
+    return;
+  }
+
+  genBtn.disabled = true;
+  const originalLabel = genBtn.textContent;
+  genBtn.textContent = '⏳ جاري التوليد...';
+
+  try{
+    const pct = truncatedPct(frozenTotal, production).toFixed(1);
+    const lineUpper = getLine(lineId).label.toUpperCase();
+
+    const txt = `*${lineUpper}*\nProductivity:  ${production} MB\nFrozen: ${frozenTotal}MB (${pct}%)`;
+
+    const box = document.getElementById('prodPreviewBox');
+    box.style.display = 'block';
+    box.textContent = txt;
+
+    const manualBtn = document.getElementById('manualCopyProd');
+    manualBtn.style.display = 'block';
+    manualBtn.onclick = async ()=>{
+      const ok = await copyText(txt);
+      flash('copyFlash3', ok ? '✅ تم النسخ' : '⚠️ يرجى تحديد النص من المربع ونسخه يدويًا');
+    };
+
+    const copied = await copyText(txt);
+    flash('copyFlash3', copied ? '✅ تم نسخ التقرير — جاهز للصق على واتساب' : '⚠️ يرجى الضغط على زر النسخ اليدوي أدناه');
+  } finally {
+    genBtn.disabled = false;
+    genBtn.textContent = originalLabel;
+  }
+});
+
+// ============================================================
+// ============================================================
+// KRESCO WEIGHTS TAB
+// Restructured: Kresco is now a single floor made up of a flexible list of
+// L / Automation units, each with its own machine numbers. Any number of
+// L's can be selected together for a single weighing round (not fixed
+// pre-set combinations). Everything here (the L list, machine numbers,
+// spec, message header) is settings-editable — nothing is hardcoded.
+// ============================================================
+const DEFAULT_KRESCO_LS = [
+  { name:'L1', machines:[1,2,3,4,5,6] },
+  { name:'L2', machines:[7,8,9,10,11,12] },
+  { name:'L3', machines:[13,14,15,16,17,18] },
+  { name:'L4', machines:[19,20,21,22,23,24] },
+  { name:'L5', machines:[25,26,27,28,29,30] },
+  { name:'L6', machines:[31,32,33,34,35,36] }
+];
+const DEFAULT_KRESCO_SPEC = { min:52, max:62 };
+const DEFAULT_KRESCO_HEADER = '*Kresco*';
+
+let KRESCO_LS = JSON.parse(JSON.stringify(DEFAULT_KRESCO_LS));
+let KRESCO_SPEC = JSON.parse(JSON.stringify(DEFAULT_KRESCO_SPEC));
+let KRESCO_HEADER_TITLE = DEFAULT_KRESCO_HEADER;
+let krescoRounds = [];
+
+async function loadKrescoConfig(){
+  const raw = await storageGet('kresco-weights-config-v1');
+  if(raw){
+    try{
+      const parsed = JSON.parse(raw);
+      if(Array.isArray(parsed.ls) && parsed.ls.length>0) KRESCO_LS = parsed.ls;
+      if(parsed.spec) KRESCO_SPEC = parsed.spec;
+      if(parsed.headerTitle) KRESCO_HEADER_TITLE = parsed.headerTitle;
+    }catch(e){}
+  }
+}
+async function saveKrescoConfig(){
+  await storageSet('kresco-weights-config-v1', JSON.stringify({ ls:KRESCO_LS, spec:KRESCO_SPEC, headerTitle:KRESCO_HEADER_TITLE }));
+}
+async function loadKrescoRounds(){
+  const raw = await storageGet('kresco-weights-rounds-v1');
+  if(raw){ try{ const parsed = JSON.parse(raw); if(Array.isArray(parsed)) krescoRounds = parsed; }catch(e){} }
+}
+async function saveKrescoRounds(){ await storageSet('kresco-weights-rounds-v1', JSON.stringify(krescoRounds)); }
+
+// ---------- Settings: L / Automation management ----------
+// One-time: auto-expand a specific L's details right after it's created, same
+// pattern used for newly-added lines above (see expandLineIdOnRender).
+let expandKrescoIdxOnRender = null;
+function renderKrescoLConfigList(){
+  const container = document.getElementById('krescoLConfigList');
+  if(!container) return;
+  container.innerHTML = '';
+  KRESCO_LS.forEach((l, idx)=>{
+    const card = document.createElement('div');
+    card.className = 'line-card';
+
+    const headerRow = document.createElement('div');
+    headerRow.className = 'line-card-header';
+    const nameInput = document.createElement('input');
+    nameInput.type = 'text'; nameInput.className = 'kresco-l-name'; nameInput.value = l.name; nameInput.placeholder = 'اسم الـL';
+    const isOpen = expandKrescoIdxOnRender === idx;
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'line-toggle-btn';
+    toggleBtn.textContent = isOpen ? '▴' : '▾';
+    toggleBtn.title = 'عرض/إخفاء الماكينات';
+    headerRow.appendChild(nameInput);
+    headerRow.appendChild(toggleBtn);
+
+    const details = document.createElement('div');
+    details.className = 'line-card-details';
+    details.style.display = isOpen ? 'block' : 'none';
+
+    const machinesLabel = document.createElement('label');
+    machinesLabel.textContent = 'أرقام الماكينات';
+    const machinesChipsContainer = document.createElement('div');
+    machinesChipsContainer.className = 'kresco-l-machines-chips';
+    renderTagChips(machinesChipsContainer, l.machines.map(String), 'رقم الماكينة', 'number');
+
+    const removeBtn = document.createElement('button');
+    removeBtn.className = 'btn btn-secondary cfg-remove';
+    removeBtn.style.color = 'var(--stamp-red)';
+    removeBtn.style.marginTop = '10px';
+    removeBtn.textContent = `🗑️ حذف ${l.name || 'هذه الـL'}`;
+    removeBtn.addEventListener('click', async ()=>{
+      if(await showConfirm(`سيتم حذف "${l.name}" من الإعدادات. هل أنت متأكد؟`)){
+        KRESCO_LS.splice(idx,1);
+        expandKrescoIdxOnRender = null;
+        renderKrescoLConfigList();
+      }
+    });
+
+    details.appendChild(machinesLabel);
+    details.appendChild(machinesChipsContainer);
+    details.appendChild(removeBtn);
+
+    toggleBtn.addEventListener('click', ()=>{
+      const nowOpen = details.style.display !== 'none';
+      details.style.display = nowOpen ? 'none' : 'block';
+      toggleBtn.textContent = nowOpen ? '▾' : '▴';
+    });
+
+    card.appendChild(headerRow);
+    card.appendChild(details);
+    container.appendChild(card);
+  });
+  expandKrescoIdxOnRender = null;
+}
+document.getElementById('addKrescoLBtn').addEventListener('click', ()=>{
+  KRESCO_LS.push({ name: 'L' + (KRESCO_LS.length+1), machines: [] });
+  expandKrescoIdxOnRender = KRESCO_LS.length-1;
+  renderKrescoLConfigList();
+});
+
+function renderKrescoSpecSettings(){
+  const container = document.getElementById('krescoSpecSettingsList');
+  if(!container) return;
+  container.innerHTML = '';
+  const row = document.createElement('div');
+  row.className = 'row2';
+  const c1 = document.createElement('div');
+  const label1 = document.createElement('label'); label1.textContent = 'من (جرام)';
+  const minInput = document.createElement('input'); minInput.type='number'; minInput.id='krescoSpecMinSetting'; minInput.value = KRESCO_SPEC.min;
+  c1.appendChild(label1); c1.appendChild(minInput);
+  const c2 = document.createElement('div');
+  const label2 = document.createElement('label'); label2.textContent = 'إلى (جرام)';
+  const maxInput = document.createElement('input'); maxInput.type='number'; maxInput.id='krescoSpecMaxSetting'; maxInput.value = KRESCO_SPEC.max;
+  c2.appendChild(label2); c2.appendChild(maxInput);
+  row.appendChild(c1); row.appendChild(c2);
+  container.appendChild(row);
+}
+
+// One combined save for the whole "إعدادات أوزان كريسكو" card: message header,
+// L/Automation list, and the spec — validated together, saved together.
+// Parses the Kresco settings form (L list, spec, header) without saving —
+// used both by the save button and by the unsaved-changes dirty-check.
+function parseKrescoSettingsFromForm(){
+  const problems = [];
+
+  const headerVal = document.getElementById('krescoHeaderTitleSetting').value.trim();
+  if(!headerVal) problems.push('عنوان رسالة الوزنات: لا يجوز أن يكون فارغًا');
+
+  const cards = document.querySelectorAll('#krescoLConfigList > .line-card');
+  const newLs = [];
+  cards.forEach((card, idx)=>{
+    const name = card.querySelector('.kresco-l-name').value.trim();
+    const machines = [...new Set(getTagChipValues(card.querySelector('.kresco-l-machines-chips')).map(Number).filter(n=>!isNaN(n) && n>0))].sort((a,b)=>a-b);
+    const nameForError = name || `L رقم ${idx+1}`;
+    if(!name) problems.push(`${nameForError}: الاسم فارغ`);
+    if(machines.length===0) problems.push(`${nameForError}: لا يوجد أي رقم ماكينة صحيح`);
+    if(name && machines.length>0) newLs.push({ name, machines });
+  });
+  if(newLs.length===0) problems.push('يجب الإبقاء على L واحدة على الأقل');
+
+  const minVal = Number(document.getElementById('krescoSpecMinSetting').value);
+  const maxVal = Number(document.getElementById('krescoSpecMaxSetting').value);
+  if(isNaN(minVal) || isNaN(maxVal) || minVal<=0 || maxVal<=0 || minVal>=maxVal){
+    problems.push('المواصفة: يرجى إدخال قيمتين صحيحتين بحيث يكون الحد الأدنى أقل من الحد الأقصى');
+  }
+
+  return { problems, headerVal, newLs, spec:{min:minVal, max:maxVal} };
+}
+
+// Compares the Kresco settings form against what's actually saved.
+function hasUnsavedKrescoSettingsChanges(){
+  const { problems, headerVal, newLs, spec } = parseKrescoSettingsFromForm();
+  if(problems.length>0) return true; // an invalid, unsaved edit still counts as "unsaved"
+  return headerVal !== KRESCO_HEADER_TITLE
+    || JSON.stringify(newLs) !== JSON.stringify(KRESCO_LS)
+    || JSON.stringify(spec) !== JSON.stringify(KRESCO_SPEC);
+}
+
+async function trySaveKrescoSettingsFromForm(){
+  const { problems, headerVal, newLs, spec } = parseKrescoSettingsFromForm();
+  if(problems.length>0){ await showAlert('تعذّر حفظ التعديل بسبب:\n' + problems.join('\n')); return false; }
+
+  KRESCO_HEADER_TITLE = headerVal;
+  KRESCO_LS = newLs;
+  KRESCO_SPEC = spec;
+  await saveKrescoConfig();
+  renderKrescoLConfigList();
+  renderKrescoLPicker();
+  flash('copyFlashKrescoAll', '✅ تم حفظ التعديل');
+  return true;
+}
+document.getElementById('saveKrescoAllBtn').addEventListener('click', trySaveKrescoSettingsFromForm);
+
+// ---------- Entry: multi-select L picker ----------
+function resetKrescoMachinesContainer(){
+  const selectedLs = getSelectedKrescoLs();
+  const container = document.getElementById('krescoMachinesContainer');
+  if(!container) return;
+  container.innerHTML = '';
+  if(selectedLs.length===0){
+    container.innerHTML = '<div class="empty">اختر L واحدة أو أكثر أعلاه لتظهر خانات الوزن</div>';
+    return;
+  }
+  selectedLs.forEach(lg=>container.appendChild(buildKrescoLGroupElement(lg)));
+}
+
+function renderKrescoLPicker(){
+  const container = document.getElementById('krescoLPickerList');
+  if(!container) return;
+  const previouslySelected = [...container.querySelectorAll('.kresco-l-chip.active')].map(el=>el.dataset.lname);
+  container.innerHTML = '';
+  KRESCO_LS.forEach(l=>{
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'kresco-l-chip';
+    chip.dataset.lname = l.name;
+    if(previouslySelected.includes(l.name)) chip.classList.add('active');
+    chip.innerHTML = `<span class="kresco-l-chip-name">${l.name}</span><span class="kresco-l-chip-count">${l.machines.length} ماكينة</span>`;
+    chip.addEventListener('click', ()=>{
+      chip.classList.toggle('active');
+      renderKrescoMachines();
+    });
+    container.appendChild(chip);
+  });
+  document.getElementById('krescoSpecDisplay').textContent = `${KRESCO_SPEC.min} - ${KRESCO_SPEC.max} جرام`;
+  resetKrescoMachinesContainer();
+}
+
+function getSelectedKrescoLs(){
+  const selected = [...document.querySelectorAll('.kresco-l-chip.active')].map(el=>el.dataset.lname);
+  return KRESCO_LS.filter(l=>selected.includes(l.name));
+}
+
+function checkKrescoSpecHighlight(input){
+  const raw = Number(input.value);
+  if(!input.value || isNaN(raw) || raw<=0){ input.classList.remove('kresco-out-of-spec'); return; }
+  input.classList.toggle('kresco-out-of-spec', raw < KRESCO_SPEC.min || raw > KRESCO_SPEC.max);
+}
+function recheckAllKrescoSpecHighlights(){
+  document.querySelectorAll('#krescoMachinesContainer .kresco-weight-input').forEach(checkKrescoSpecHighlight);
+}
+
+function buildKrescoLGroupElement(lg){
+  const wrap = document.createElement('div');
+  wrap.className = 'kresco-l-group';
+  wrap.dataset.lname = lg.name;
+
+  const title = document.createElement('div');
+  title.className = 'kresco-l-title';
+  title.textContent = lg.name;
+  wrap.appendChild(title);
+
+  lg.machines.forEach(num=>{
+    const row = document.createElement('div');
+    row.className = 'kresco-machine-row';
+    row.dataset.machine = num;
+
+    const label = document.createElement('span');
+    label.className = 'kresco-machine-label';
+    label.textContent = 'machine ' + num;
+
+    const input = document.createElement('input');
+    input.type = 'number'; input.min = '0'; input.placeholder = 'وزن';
+    input.className = 'kresco-weight-input';
+
+    const stopChip = document.createElement('button');
+    stopChip.type = 'button';
+    stopChip.className = 'kresco-stop-chip';
+    stopChip.textContent = 'stop';
+
+    stopChip.addEventListener('click', ()=>{
+      const nowActive = !stopChip.classList.contains('active');
+      stopChip.classList.toggle('active', nowActive);
+      input.disabled = nowActive;
+      if(nowActive){ input.value=''; input.classList.remove('kresco-out-of-spec'); }
+    });
+    input.addEventListener('input', ()=>checkKrescoSpecHighlight(input));
+
+    row.appendChild(label); row.appendChild(input); row.appendChild(stopChip);
+    wrap.appendChild(row);
+  });
+  return wrap;
+}
+
+// Diffing render: toggling one L on/off must never touch the weights already
+// typed into any OTHER still-selected L. Only the specific L group that was
+// added or removed is touched — everything else stays exactly as it was.
+// (Leaving the tab and coming back still clears everything — that reset is
+// intentional and untouched; this fix only covers the chip-toggle case.)
+function renderKrescoMachines(){
+  const selectedLs = getSelectedKrescoLs();
+  const container = document.getElementById('krescoMachinesContainer');
+  if(!container) return;
+
+  if(selectedLs.length===0){
+    container.innerHTML = '<div class="empty">اختر L واحدة أو أكثر أعلاه لتظهر خانات الوزن</div>';
+    return;
+  }
+  const emptyMsg = container.querySelector('.empty');
+  if(emptyMsg) container.innerHTML = '';
+
+  const selectedNames = selectedLs.map(l=>l.name);
+  const existingGroups = [...container.querySelectorAll('.kresco-l-group')];
+
+  // remove groups for L's that are no longer selected
+  existingGroups.forEach(el=>{
+    if(!selectedNames.includes(el.dataset.lname)) el.remove();
+  });
+
+  // add groups for newly-selected L's that don't have an element yet
+  const stillPresentNames = [...container.querySelectorAll('.kresco-l-group')].map(el=>el.dataset.lname);
+  selectedLs.forEach(lg=>{
+    if(!stillPresentNames.includes(lg.name)){
+      container.appendChild(buildKrescoLGroupElement(lg));
+    }
+  });
+
+  // keep display order matching the configured L order — re-appending an
+  // already-attached element just moves it, it does not recreate it, so
+  // entered values are never touched by this reordering pass
+  const allGroups = [...container.querySelectorAll('.kresco-l-group')];
+  selectedLs.forEach(lg=>{
+    const el = allGroups.find(g=>g.dataset.lname===lg.name);
+    if(el) container.appendChild(el);
+  });
+}
+
+function collectKrescoReadings(){
+  const lGroupsData = [];
+  document.querySelectorAll('#krescoMachinesContainer .kresco-l-group').forEach(wrap=>{
+    const machines = [];
+    wrap.querySelectorAll('.kresco-machine-row').forEach(row=>{
+      const num = Number(row.dataset.machine);
+      const input = row.querySelector('.kresco-weight-input');
+      const isStop = row.querySelector('.kresco-stop-chip').classList.contains('active');
+      if(isStop){
+        machines.push({num, stop:true, value:null});
+      } else {
+        const raw = Number(input.value);
+        machines.push({num, stop:false, value: (input.value && !isNaN(raw) && raw>0) ? raw : null});
+      }
+    });
+    lGroupsData.push({ name: wrap.dataset.lname, machines });
+  });
+  return lGroupsData;
+}
+
+// ---------- Import a colleague's message ----------
+function parseKrescoMessage(text){
+  const normalized = text.replace(/\r\n/g, '\n');
+  const hasAnyMachine = /machine\s+\d+\s*:\s*(stop|[\d.]+)/i.test(normalized);
+  if(!hasAnyMachine) return { error: 'لم يتم العثور على أي قراءات ماكينات صالحة في النص الملصوق.' };
+
+  const sectionRegex = /\*([^*\n]+)\*/g;
+  const headers = [];
+  let hm;
+  while((hm = sectionRegex.exec(normalized)) !== null){
+    headers.push({ name: hm[1].trim(), index: hm.index, endOfMatch: hm.index + hm[0].length });
+  }
+
+  const lGroupsData = [];
+  headers.forEach((h, i)=>{
+    if(/average|pack weight|particle size|specification/i.test(h.name)) return;
+    const sectionEnd = (i+1 < headers.length) ? headers[i+1].index : normalized.length;
+    const sectionText = normalized.slice(h.endOfMatch, sectionEnd);
+    const machines = [];
+    const localRegex = /machine\s+(\d+)\s*:\s*(stop|[\d.]+)\s*(?:gm)?/gi;
+    let mm;
+    while((mm = localRegex.exec(sectionText)) !== null){
+      const num = Number(mm[1]);
+      machines.push((mm[2].toLowerCase()==='stop') ? {num, stop:true, value:null} : {num, stop:false, value:Number(mm[2])});
+    }
+    if(machines.length>0) lGroupsData.push({ name: h.name, machines });
+  });
+
+  if(lGroupsData.length===0) return { error: 'لم يتم العثور على أي قراءات ماكينات صالحة في النص الملصوق.' };
+
+  let particleSize = null;
+  if(/Particle Size Test/i.test(normalized)){
+    const inMatch = normalized.match(/In:\s*([\d.]+)\s*%/i);
+    const outMatch = normalized.match(/Out\s*:\s*([\d.]+)\s*%/i);
+    const bagMatch = normalized.match(/Bages?\s*Weight\s*:\s*([\d.]+)\s*G/i);
+    const machMatch = normalized.match(/Machine\s*:\s*(\d+)/i);
+    particleSize = {
+      machine: machMatch ? machMatch[1] : null,
+      inPercent: inMatch ? Number(inMatch[1]) : 0,
+      outPercent: outMatch ? Number(outMatch[1]) : 0,
+      bagWeight: bagMatch ? Number(bagMatch[1]) : 0
+    };
+  }
+
+  const specMatch = normalized.match(/(\d+)\s*\/\s*(\d+)\s*G/);
+  const specMin = specMatch ? Number(specMatch[1]) : KRESCO_SPEC.min;
+  const specMax = specMatch ? Number(specMatch[2]) : KRESCO_SPEC.max;
+
+  const totalReadings = lGroupsData.reduce((sum,lg)=>sum+lg.machines.filter(m=>!m.stop).length, 0);
+  const totalStops = lGroupsData.reduce((sum,lg)=>sum+lg.machines.filter(m=>m.stop).length, 0);
+
+  return {
+    lGroupsData, specMin, specMax,
+    includeLAvg: /\*[^*]+\s+Average:\s*[\d.]+gm\*/i.test(normalized),
+    includeParticle: particleSize !== null,
+    particleSize, totalReadings, totalStops
+  };
+}
+
+document.getElementById('krescoImportToggle').addEventListener('click', function(){
+  const body = document.getElementById('krescoImportBody');
+  const nowVisible = body.style.display === 'none';
+  body.style.display = nowVisible ? 'block' : 'none';
+  this.textContent = nowVisible ? 'إخفاء' : 'إظهار';
+});
+
+document.getElementById('krescoImportBtn').addEventListener('click', async ()=>{
+  const raw = document.getElementById('krescoImportTextarea').value.trim();
+  if(!raw){ await showAlert('يرجى لصق نص رسالة الوزنات أولًا'); return; }
+
+  const parsed = parseKrescoMessage(raw);
+  if(parsed.error){ await showAlert(parsed.error); return; }
+
+  const lNamesFound = parsed.lGroupsData.map(lg=>lg.name).join('، ');
+  const confirmed = await showConfirm(
+    `تم التعرف على: ${lNamesFound}\n` +
+    `عدد القراءات: ${parsed.totalReadings}${parsed.totalStops>0 ? ` (+ ${parsed.totalStops} STOP)` : ''}\n` +
+    `${parsed.includeParticle ? 'يحتوي على فحص حجم جسيمات\n' : ''}` +
+    `هل تريد تسجيل هذه الجولة في الإحصائيات؟`
+  );
+  if(!confirmed) return;
+
+  krescoRounds.push({
+    id: Date.now(), timestamp: Date.now(),
+    lGroupsData: parsed.lGroupsData,
+    specMin: parsed.specMin, specMax: parsed.specMax,
+    includeLAvg: parsed.includeLAvg, includeParticle: parsed.includeParticle,
+    particleSize: parsed.particleSize,
+    period: getShiftPeriod(),
+    imported: true
+  });
+  await saveKrescoRounds();
+  document.getElementById('krescoImportTextarea').value = '';
+  flash('copyFlashKrescoImport', '✅ تم استيراد الجولة وتسجيلها في الإحصائيات');
+});
+
+// ---------- Message building ----------
+function buildKrescoMessage(lGroupsData, opts){
+  const { includeLAvg, includeParticle, specMin, specMax, particleMachine, particleIn, particleOut, particleBagWeight } = opts;
+  const lines = [];
+  const lNamesSuffix = lGroupsData.map(lg=>lg.name).join('، ');
+  lines.push(`${KRESCO_HEADER_TITLE} - ${lNamesSuffix}`);
+  lines.push('*Average weights*');
+  lines.push('');
+
+  lGroupsData.forEach((lg, idx)=>{
+    lines.push(`*${lg.name}*`);
+    lg.machines.forEach(m=>{
+      if(m.stop || m.value===null){
+        lines.push(`machine ${m.num}: stop`);
+      } else {
+        lines.push(`machine ${m.num}: ${m.value}gm`);
+      }
+    });
+    if(includeLAvg){
+      const validReadings = lg.machines.filter(m=>!m.stop && m.value!==null).map(m=>m.value);
+      if(validReadings.length>0){
+        const avg = Math.round((validReadings.reduce((a,b)=>a+b,0)/validReadings.length)*10)/10;
+        lines.push('');
+        lines.push(`*${lg.name} Average: ${avg}gm*`);
+      }
+    }
+    if(idx < lGroupsData.length-1){
+      lines.push('');
+      lines.push('______________________');
+      lines.push('');
+    }
+  });
+
+  lines.push('______________________');
+  lines.push('*Pack weight specification*');
+  lines.push(`${specMin}/${specMax} G ⚖️`);
+
+  const hasOutOfSpec = lGroupsData.some(lg=>
+    lg.machines.some(m=>!m.stop && m.value!==null && (m.value < specMin || m.value > specMax))
+  );
+  if(hasOutOfSpec) lines.push('*جاري تعديل الماكينات الخارجة عن المواصفة*');
+
+  if(includeParticle){
+    lines.push('______________________');
+    lines.push('*Particle Size Test*');
+    if(particleMachine){ lines.push(`Machine: ${particleMachine}`); }
+    lines.push(`In: ${particleIn}%`);
+    lines.push(`Out :${particleOut} %`);
+    lines.push(`Bages Weight : ${particleBagWeight} G`);
+  }
+
+  return lines.join('\n');
+}
+
+document.getElementById('krescoLAvgToggle').addEventListener('click', function(){
+  this.classList.toggle('active');
+});
+document.getElementById('krescoParticleIn').addEventListener('input', function(){
+  let val = Number(this.value);
+  if(this.value === ''){ document.getElementById('krescoParticleOut').value = ''; return; }
+  if(isNaN(val)) return;
+  if(val < 0) val = 0;
+  if(val > 100) val = 100;
+  document.getElementById('krescoParticleOut').value = Math.round((100 - val)*10)/10;
+});
+
+document.getElementById('krescoParticleToggle').addEventListener('click', function(){
+  this.classList.toggle('active');
+  document.getElementById('krescoParticleFields').style.display = this.classList.contains('active') ? 'block' : 'none';
+});
+
+document.getElementById('krescoGenerateBtn').addEventListener('click', async ()=>{
+  const genBtn = document.getElementById('krescoGenerateBtn');
+  if(genBtn.disabled) return;
+
+  const lGroupsData = collectKrescoReadings();
+  if(lGroupsData.length === 0){ await showAlert('يرجى اختيار L واحدة أو أكثر أولًا'); return; }
+  const hasAnyReading = lGroupsData.some(lg=>lg.machines.some(m=>!m.stop && m.value!==null));
+  if(!hasAnyReading){ await showAlert('يرجى إدخال وزن ماكينة واحدة على الأقل، أو تحديد STOP للماكينات المتوقفة'); return; }
+
+  const includeLAvg = document.getElementById('krescoLAvgToggle').classList.contains('active');
+  const includeParticle = document.getElementById('krescoParticleToggle').classList.contains('active');
+  const specMin = KRESCO_SPEC.min, specMax = KRESCO_SPEC.max;
+  const particleMachine = document.getElementById('krescoParticleMachine').value.trim();
+  const particleIn = document.getElementById('krescoParticleIn').value.trim() || '0';
+  const particleOut = document.getElementById('krescoParticleOut').value.trim() || '0';
+  const particleBagWeight = document.getElementById('krescoParticleBagWeight').value.trim() || '0';
+
+  genBtn.disabled = true;
+  const originalLabel = genBtn.textContent;
+  genBtn.textContent = '⏳ جاري التوليد...';
+
+  try{
+    const txt = buildKrescoMessage(lGroupsData, { includeLAvg, includeParticle, specMin, specMax, particleMachine, particleIn, particleOut, particleBagWeight });
+
+    const box = document.getElementById('krescoPreviewBox');
+    box.style.display = 'block';
+    box.textContent = txt;
+
+    const manualBtn = document.getElementById('manualCopyKresco');
+    manualBtn.style.display = 'block';
+    manualBtn.onclick = async ()=>{
+      const ok = await copyText(txt);
+      flash('copyFlashKresco', ok ? '✅ تم نسخ رسالة الوزنات' : '⚠️ يرجى تحديد النص من المربع ونسخه يدويًا');
+    };
+
+    const copied = await copyText(txt);
+    flash('copyFlashKresco', copied ? '✅ تم نسخ رسالة الوزنات — جاهزة للصق على واتساب' : '⚠️ يرجى الضغط على زر النسخ اليدوي أدناه');
+
+    krescoRounds.push({
+      id: Date.now(), timestamp: Date.now(),
+      lGroupsData,
+      specMin, specMax,
+      includeLAvg, includeParticle,
+      particleSize: includeParticle ? { machine: particleMachine || null, inPercent:Number(particleIn), outPercent:Number(particleOut), bagWeight:Number(particleBagWeight) } : null,
+      period: getShiftPeriod()
+    });
+    await saveKrescoRounds();
+  } finally {
+    genBtn.disabled = false;
+    genBtn.textContent = originalLabel;
+  }
+});
+
+// ============================================================
+// KRESCO WEIGHTS: PERIOD FILTERS
+// ============================================================
+function getFilteredKrescoRounds(){
+  let rounds = krescoRounds;
+  const modeEl = document.getElementById('krescoPeriodMode');
+  const mode = modeEl ? modeEl.value : 'shift';
+
+  if(mode === 'daily'){
+    const dateVal = document.getElementById('krescoPeriodDate').value;
+    const shiftVal = Number(document.getElementById('krescoPeriodShift').value);
+    if(!dateVal) return [];
+    const dateKey = new Date(dateVal+'T00:00:00').toDateString();
+    return rounds.filter(r=>r.period && r.period.dateKey===dateKey && r.period.shiftNum===shiftVal);
+  }
+  if(mode === 'weekly'){
+    const cutoff = Date.now() - 7*24*60*60*1000;
+    return rounds.filter(r=>r.timestamp >= cutoff);
+  }
+  if(mode === 'monthly'){
+    const cutoff = Date.now() - 30*24*60*60*1000;
+    return rounds.filter(r=>r.timestamp >= cutoff);
+  }
+  const current = getShiftPeriod();
+  return rounds.filter(r=>r.period && r.period.dateKey===current.dateKey && r.period.shiftNum===current.shiftNum);
+}
+
+function refreshAllKrescoStatsViews(){
+  renderKrescoStats();
+  renderKrescoLCompareTable();
+  populateKrescoCompareLSelect();
+  renderKrescoCompareChart();
+  populateKrescoTrendTargets();
+  renderKrescoTrendChart();
+}
+
+document.getElementById('krescoPeriodMode').addEventListener('change', function(){
+  document.getElementById('krescoDailyPickerRow').style.display = this.value === 'daily' ? 'block' : 'none';
+  refreshAllKrescoStatsViews();
+});
+document.getElementById('krescoPeriodDate').addEventListener('change', refreshAllKrescoStatsViews);
+document.getElementById('krescoPeriodShift').addEventListener('change', refreshAllKrescoStatsViews);
+
+// ============================================================
+// KRESCO WEIGHTS: MACHINE-LEVEL STATS FOR ONE L
+// ============================================================
+function computeKrescoMachineStatsForL(lName){
+  const l = KRESCO_LS.find(x=>x.name===lName);
+  if(!l) return [];
+  const specMin = KRESCO_SPEC.min, specMax = KRESCO_SPEC.max;
+  const rounds = getFilteredKrescoRounds();
+
+  const stats = l.machines.map(num=>{
+    const readings = [];
+    rounds.forEach(round=>{
+      const roundLg = round.lGroupsData.find(lg=>lg.name===lName);
+      if(!roundLg) return;
+      roundLg.machines.forEach(m=>{
+        if(m.num === num && !m.stop && m.value !== null) readings.push(m.value);
+      });
+    });
+    const n = readings.length;
+    if(n === 0) return { num, n:0 };
+
+    const avg = readings.reduce((a,b)=>a+b,0)/n;
+    const min = Math.min(...readings);
+    const max = Math.max(...readings);
+    const range = max-min;
+    const variance = n>1 ? readings.reduce((sum,v)=>sum+Math.pow(v-avg,2),0)/(n-1) : 0;
+    const sd = Math.sqrt(variance);
+    const cv = avg!==0 ? (sd/avg)*100 : 0;
+    const belowSpec = readings.filter(v=>v<specMin).length;
+    const aboveSpec = readings.filter(v=>v>specMax).length;
+    const compliance = ((n-belowSpec-aboveSpec)/n)*100;
+    const status = (belowSpec+aboveSpec) > 0 ? 'out' : 'within';
+    return { num, n, avg, min, max, range, sd, cv, belowSpec, aboveSpec, compliance, status };
+  });
+
+  const maxN = Math.max(0, ...stats.map(s=>s.n));
+  stats.forEach(s=>{ s.fewerReadings = s.n>0 && s.n < maxN; });
+  return stats;
+}
+
+function populateKrescoStatsLSelect(){
+  const sel = document.getElementById('krescoStatsLSelect');
+  const prev = sel.value;
+  sel.innerHTML = '';
+  KRESCO_LS.forEach(l=>{
+    const opt = document.createElement('option');
+    opt.value = l.name; opt.textContent = l.name;
+    sel.appendChild(opt);
+  });
+  if(KRESCO_LS.some(l=>l.name===prev)) sel.value = prev;
+}
+
+function renderKrescoStats(){
+  const lName = document.getElementById('krescoStatsLSelect').value;
+  const stats = computeKrescoMachineStatsForL(lName);
+  const container = document.getElementById('krescoStatsList');
+  container.innerHTML = '';
+
+  if(stats.every(s=>s.n===0)){
+    container.innerHTML = '<div class="empty">لا توجد جولات وزن مسجّلة بعد لهذه الـL خلال الفترة المختارة</div>';
+    return;
+  }
+
+  stats.forEach(s=>{
+    const card = document.createElement('div');
+    card.className = 'kresco-machine-stat-card' + (s.status==='out' ? ' out-of-spec' : '');
+
+    if(s.n === 0){
+      card.innerHTML = `<div class="kresco-machine-stat-header"><b>Machine ${s.num}</b><span class="hint" style="margin:0;">لا توجد قراءات بعد</span></div>`;
+      container.appendChild(card);
+      return;
+    }
+
+    const statusPillHtml = s.status==='within'
+      ? '<span class="kresco-status-pill within" onclick="explainStat(\'status\')">داخل المواصفة</span>'
+      : '<span class="kresco-status-pill out" onclick="explainStat(\'status\')">خارج المواصفة</span>';
+    const outCount = s.belowSpec + s.aboveSpec;
+
+    card.innerHTML = `
+      <div class="kresco-machine-stat-header"><b>Machine ${s.num}</b>${statusPillHtml}</div>
+      <div class="kresco-stat-grid">
+        <div class="stat-explain" onclick="explainStat('average')"><span class="stat-val">${s.avg.toFixed(1)}</span>المتوسط</div>
+        <div class="stat-explain" onclick="explainStat('readings')"><span class="stat-val">${s.n}</span>القراءات</div>
+        <div class="stat-explain" onclick="explainStat('outOfSpec')"><span class="stat-val">${outCount}</span>خارج المواصفة</div>
+      </div>
+      ${s.fewerReadings ? `<div class="kresco-stat-warning">⚠ عدد قراءات Machine ${s.num} أقل من باقي الماكينات</div>` : ''}
+    `;
+    container.appendChild(card);
+  });
+}
+
+// ============================================================
+// KRESCO WEIGHTS: L-LEVEL STATS (all L's, from raw readings)
+// ============================================================
+function computeKrescoLStats(){
+  const specMin = KRESCO_SPEC.min, specMax = KRESCO_SPEC.max;
+  const rounds = getFilteredKrescoRounds();
+
+  return KRESCO_LS.map(lg=>{
+    const readings = [];
+    rounds.forEach(round=>{
+      const roundLg = round.lGroupsData.find(x=>x.name === lg.name);
+      if(!roundLg) return;
+      roundLg.machines.forEach(m=>{
+        if(!m.stop && m.value !== null) readings.push(m.value);
+      });
+    });
+    const n = readings.length;
+    if(n === 0) return { name: lg.name, n:0 };
+
+    const avg = readings.reduce((a,b)=>a+b,0)/n;
+    const variance = n>1 ? readings.reduce((sum,v)=>sum+Math.pow(v-avg,2),0)/(n-1) : 0;
+    const sd = Math.sqrt(variance);
+    const cv = avg!==0 ? (sd/avg)*100 : 0;
+    const belowSpec = readings.filter(v=>v<specMin).length;
+    const aboveSpec = readings.filter(v=>v>specMax).length;
+    const compliance = ((n-belowSpec-aboveSpec)/n)*100;
+    const status = (belowSpec+aboveSpec) > 0 ? 'out' : 'within';
+    return { name: lg.name, n, avg, sd, cv, belowSpec, aboveSpec, compliance, status };
+  });
+}
+
+function renderKrescoLCompareTable(){
+  const lStats = computeKrescoLStats();
+  const container = document.getElementById('krescoLCompareTable');
+  if(lStats.every(s=>s.n===0)){
+    container.innerHTML = '<div class="empty">لا توجد بيانات كافية للمقارنة بعد</div>';
+    return;
+  }
+  let html = '<div style="overflow-x:auto;"><table class="kresco-compare-table"><thead><tr><th>L</th><th onclick="explainStat(\'average\')">المتوسط</th><th onclick="explainStat(\'outOfSpec\')">خارج المواصفة</th><th onclick="explainStat(\'status\')">الحالة</th></tr></thead><tbody>';
+  lStats.forEach(s=>{
+    if(s.n===0){
+      html += `<tr><td><b>${s.name}</b></td><td colspan="3">لا توجد قراءات</td></tr>`;
+      return;
+    }
+    const statusHtml = s.status==='within' ? '<span class="kresco-status-pill within">داخل</span>' : '<span class="kresco-status-pill out">خارج</span>';
+    html += `<tr>
+      <td><b>${s.name}</b></td>
+      <td>${s.avg.toFixed(1)}</td>
+      <td>${s.belowSpec+s.aboveSpec}</td>
+      <td>${statusHtml}</td>
+    </tr>`;
+  });
+  html += '</tbody></table></div>';
+  container.innerHTML = html;
+}
+
+// ============================================================
+// KRESCO WEIGHTS: MACHINE COMPARISON CHART
+// ============================================================
+function populateKrescoCompareLSelect(){
+  const sel = document.getElementById('krescoCompareLSelect');
+  const prev = sel.value;
+  sel.innerHTML = '';
+  KRESCO_LS.forEach(l=>{
+    const opt = document.createElement('option');
+    opt.value = l.name; opt.textContent = l.name;
+    sel.appendChild(opt);
+  });
+  if(KRESCO_LS.some(l=>l.name===prev)) sel.value = prev;
+}
+
+function renderKrescoCompareChart(){
+  const specMin = KRESCO_SPEC.min, specMax = KRESCO_SPEC.max;
+  const lName = document.getElementById('krescoCompareLSelect').value;
+  const container = document.getElementById('krescoCompareChart');
+  container.innerHTML = '';
+
+  const lGroup = KRESCO_LS.find(l=>l.name===lName);
+  if(!lGroup) return;
+
+  const machineStats = computeKrescoMachineStatsForL(lName);
+  if(machineStats.every(s=>s.n===0)){
+    container.innerHTML = '<div class="empty">لا توجد قراءات مسجّلة بعد لماكينات هذه الـL</div>';
+    return;
+  }
+
+  const specRange = specMax - specMin;
+  const chartMin = specMin - specRange*0.3;
+  const chartMax = specMax + specRange*0.3;
+  const chartSpan = chartMax - chartMin;
+  const specLeftPct = ((specMin - chartMin) / chartSpan) * 100;
+  const specWidthPct = (specRange / chartSpan) * 100;
+
+  machineStats.forEach(s=>{
+    const row = document.createElement('div');
+    row.className = 'kresco-chart-row';
+    if(s.n === 0){
+      row.innerHTML = `<div class="kresco-chart-label"><b>Machine ${s.num}</b><span class="hint" style="margin:0;">لا توجد قراءات</span></div>`;
+      container.appendChild(row);
+      return;
+    }
+    const avgClamped = Math.max(chartMin, Math.min(chartMax, s.avg));
+    const markerLeftPct = ((avgClamped - chartMin) / chartSpan) * 100;
+    const markerClass = s.status === 'within' ? 'within' : 'out';
+
+    row.innerHTML = `
+      <div class="kresco-chart-label"><b>Machine ${s.num}</b><span>avg ${s.avg.toFixed(1)}gm</span></div>
+      <div class="kresco-chart-track">
+        <div class="kresco-chart-spec-zone" style="left:${specLeftPct}%; width:${specWidthPct}%;"></div>
+        <div class="kresco-chart-marker ${markerClass}" style="left:${markerLeftPct}%;"></div>
+      </div>
+    `;
+    container.appendChild(row);
+  });
+}
+
+// ============================================================
+// KRESCO WEIGHTS: TREND CHART — optional, off by default.
+// ============================================================
+function populateKrescoTrendTargets(){
+  const type = document.getElementById('krescoTrendType').value;
+  const sel = document.getElementById('krescoTrendTarget');
+  const prev = sel.value;
+  sel.innerHTML = '';
+  if(type === 'machine'){
+    const allMachines = [];
+    KRESCO_LS.forEach(lg=>allMachines.push(...lg.machines));
+    allMachines.forEach(num=>{
+      const opt = document.createElement('option');
+      opt.value = String(num); opt.textContent = 'Machine ' + num;
+      sel.appendChild(opt);
+    });
+  } else {
+    KRESCO_LS.forEach(lg=>{
+      const opt = document.createElement('option');
+      opt.value = lg.name; opt.textContent = lg.name;
+      sel.appendChild(opt);
+    });
+  }
+  if([...sel.options].some(o=>o.value===prev)) sel.value = prev;
+}
+
+function renderKrescoTrendChart(){
+  const container = document.getElementById('krescoTrendChart');
+  if(!container) return;
+  const specMin = KRESCO_SPEC.min, specMax = KRESCO_SPEC.max;
+  const type = document.getElementById('krescoTrendType').value;
+  const target = document.getElementById('krescoTrendTarget').value;
+  const rounds = getFilteredKrescoRounds().slice().sort((a,b)=>a.timestamp-b.timestamp);
+
+  const points = [];
+  rounds.forEach(round=>{
+    if(type === 'machine'){
+      const num = Number(target);
+      round.lGroupsData.forEach(lg=>{
+        lg.machines.forEach(m=>{
+          if(m.num===num && !m.stop && m.value!==null) points.push({ t: round.timestamp, v: m.value });
+        });
+      });
+    } else {
+      const roundLg = round.lGroupsData.find(lg=>lg.name===target);
+      if(roundLg){
+        const vals = roundLg.machines.filter(m=>!m.stop && m.value!==null).map(m=>m.value);
+        if(vals.length>0) points.push({ t: round.timestamp, v: vals.reduce((a,b)=>a+b,0)/vals.length });
+      }
+    }
+  });
+
+  if(points.length === 0){
+    container.innerHTML = '<div class="empty">لا توجد قراءات كافية لعرض الاتجاه بعد</div>';
+    return;
+  }
+
+  const specRange = specMax-specMin;
+  const chartMin = specMin - specRange*0.3;
+  const chartMax = specMax + specRange*0.3;
+  const chartSpan = chartMax-chartMin;
+  const specMinTopPct = 100 - ((specMin-chartMin)/chartSpan*100);
+  const specMaxTopPct = 100 - ((specMax-chartMin)/chartSpan*100);
+
+  let html = '<div class="kresco-trend-chart">';
+  html += `<div class="kresco-trend-specline" style="top:${specMaxTopPct}%;"><span class="kresco-trend-specline-label">${specMax}</span></div>`;
+  html += `<div class="kresco-trend-specline" style="top:${specMinTopPct}%;"><span class="kresco-trend-specline-label">${specMin}</span></div>`;
+
+  points.forEach(p=>{
+    const clamped = Math.max(chartMin, Math.min(chartMax, p.v));
+    const heightPct = ((clamped-chartMin)/chartSpan)*100;
+    const isOut = p.v < specMin || p.v > specMax;
+    const d = new Date(p.t);
+    const label = `${d.getDate()}/${d.getMonth()+1}`;
+    html += `
+      <div class="kresco-trend-bar-wrap">
+        <div class="kresco-trend-bar ${isOut?'out':'within'}" style="height:${heightPct}%;" title="${p.v}gm"></div>
+        <span class="kresco-trend-label">${label}</span>
+      </div>`;
+  });
+  html += '</div>';
+  container.innerHTML = html;
+}
+
+document.getElementById('krescoTrendToggle').addEventListener('click', function(){
+  const body = document.getElementById('krescoTrendBody');
+  const nowVisible = body.style.display === 'none';
+  body.style.display = nowVisible ? 'block' : 'none';
+  this.textContent = nowVisible ? 'إخفاء' : 'إظهار';
+  if(nowVisible){
+    populateKrescoTrendTargets();
+    renderKrescoTrendChart();
+  }
+});
+document.getElementById('krescoTrendType').addEventListener('change', ()=>{
+  populateKrescoTrendTargets();
+  renderKrescoTrendChart();
+});
+document.getElementById('krescoTrendTarget').addEventListener('change', renderKrescoTrendChart);
+
+// ---------- Sub-tab wiring ----------
+document.getElementById('krescoSubtabEntryBtn').addEventListener('click', ()=>{
+  document.getElementById('krescoSubtabEntryBtn').classList.add('active');
+  document.getElementById('krescoSubtabStatsBtn').classList.remove('active');
+  document.getElementById('krescoEntryPane').style.display = 'block';
+  document.getElementById('krescoStatsPane').style.display = 'none';
+});
+document.getElementById('krescoSubtabStatsBtn').addEventListener('click', ()=>{
+  document.getElementById('krescoSubtabStatsBtn').classList.add('active');
+  document.getElementById('krescoSubtabEntryBtn').classList.remove('active');
+  document.getElementById('krescoEntryPane').style.display = 'none';
+  document.getElementById('krescoStatsPane').style.display = 'block';
+  populateKrescoStatsLSelect();
+  if(!document.getElementById('krescoPeriodDate').value){
+    document.getElementById('krescoPeriodDate').value = new Date().toISOString().slice(0,10);
+  }
+  refreshAllKrescoStatsViews();
+});
+document.getElementById('krescoStatsLSelect').addEventListener('change', renderKrescoStats);
+document.getElementById('krescoCompareLSelect').addEventListener('change', renderKrescoCompareChart);
+
+(async function init(){
+  // Each step runs in isolation: if one throws (like the date bug that used to
+  // crash everything from updateShiftStats() onward with no visible error),
+  // it's logged to the console (visible in Logcat) and every step after it
+  // still runs normally, instead of the app silently going half-initialized.
+  const steps = [
+    ['loadTheme', () => loadTheme()],
+    ['renderHeaderDateBadge', () => renderHeaderDateBadge()],
+    ['loadLinesConfig', () => loadLinesConfig()],
+    ['migrateKrescoFlavorsIfDefault', () => migrateKrescoFlavorsIfDefault()],
+    ['migrateKrescoLineAliasesIfMissing', () => migrateKrescoLineAliasesIfMissing()],
+    ['migrateLine1And2IfMissing', () => migrateLine1And2IfMissing()],
+    ['refreshAllLineSelects', () => refreshAllLineSelects(false)],
+    ['loadMeta', () => loadMeta()],
+    ['renderReportFlavorQuickRow', () => renderReportFlavorQuickRow()],
+    ['loadEntries', () => loadEntries()],
+    ['loadQuickPresets', () => loadQuickPresets()],
+    ['renderQuickPresetButtons', () => renderQuickPresetButtons()],
+    ['loadShowKrescoLFilters', () => loadShowKrescoLFilters()],
+    ['syncKrescoLFilterVisibility', () => syncKrescoLFilterVisibility()],
+    ['loadKrescoConfig', () => loadKrescoConfig()],
+    ['loadKrescoRounds', () => loadKrescoRounds()],
+    ['renderKrescoLPicker', () => renderKrescoLPicker()],
+    ['resetFlavorRows', () => resetFlavorRows()],
+    ['updateShiftStats', () => updateShiftStats()],
+    ['updateProdStats', () => updateProdStats()],
+    ['renderLinesConfig', () => renderLinesConfig()],
+    ['renderBackupInfo', () => renderBackupInfo()],
+    ['renderResetBackupInfo', () => renderResetBackupInfo()],
+    ['checkShiftMismatch', () => checkShiftMismatch()],
+    ['checkDuplicates', () => checkDuplicates()],
+    ['checkZeroFrozen', () => checkZeroFrozen()]
+  ];
+  for(const [name, fn] of steps){
+    try{ await fn(); }
+    catch(e){ console.error(`init step "${name}" failed:`, e); }
+  }
+})();
+
+// ============================================================
+// TEAM SYNC over a phone hotspot (Android app only, no internet needed).
+// One phone = host (hotspot on), the others join it. Entries are merged by id,
+// nothing is ever deleted or overwritten.
+// ============================================================
+(function(){
+  const PORT = 8765;
+  const CANDIDATES = ['192.168.43.1','192.168.137.1','192.168.1.1','192.168.0.1','192.168.49.1','172.20.10.1','192.168.2.1','192.168.100.1'];
+  let mode = null, timers = [], wakeLock = null, lastHost = null;
+
+  function devId(){
+    let d = localStorage.getItem('qc-device-id');
+    if(!d){ d = 'd' + Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('qc-device-id', d); }
+    return d;
+  }
+  function myItems(){ return entries.map(e => ({ k: String(e.id), d: JSON.stringify(e) })); }
+  function mergeItems(items){
+    const have = new Set(entries.map(e => String(e.id)));
+    let added = 0;
+    (items || []).forEach(it => {
+      if(!it || have.has(it.k)) return;
+      try{ entries.push(JSON.parse(it.d)); have.add(it.k); added++; }catch(e){}
+    });
+    if(added > 0){
+      saveEntries();
+      [renderEntries, updateShiftStats, updateProdStats, saveHourlyBackup, checkShiftMismatch, checkDuplicates, checkZeroFrozen].forEach(fn=>{
+        try{ fn(); }catch(e){ console.error('team-sync refresh step failed', e); }
+      });
+    }
+    return added;
+  }
+
+  function ui(){
+    let o = document.getElementById('teamSyncOverlay');
+    if(o) return o;
+    o = document.createElement('div');
+    o.id = 'teamSyncOverlay';
+    o.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:14px;direction:rtl;font-family:inherit;';
+    o.innerHTML =
+      '<div style="background:#fff;color:#222;border-radius:16px;max-width:420px;width:100%;max-height:92vh;overflow:auto;padding:18px;box-sizing:border-box;">' +
+      '<h3 style="margin:0 0 8px;font-size:17px;">📡 مزامنة الفريق (هوتسبوت)</h3>' +
+      '<div id="tsBody"></div></div>';
+    document.body.appendChild(o);
+    return o;
+  }
+  const BTN = 'display:block;width:100%;padding:13px;margin:8px 0;border:0;border-radius:12px;font-size:15px;font-weight:700;font-family:inherit;color:#fff;background:#2563eb;';
+  const BTN2 = BTN.replace('#2563eb','#6b7280');
+
+  function showHome(){
+    stopAll();
+    ui();
+    document.getElementById('tsBody').innerHTML =
+      '<div style="font-size:13px;line-height:1.7;margin-bottom:6px;">من غير نت. واحد من التيم يفتح الهوتسبوت من موبايله والباقي يتصلوا بيه، والتقارير بتتدمج عند الكل. مفيش حاجة بتتمسح.</div>' +
+      '<button id="tsHost" style="'+BTN+'">📡 أنا فتحت الهوتسبوت (مضيف)</button>' +
+      '<button id="tsJoin" style="'+BTN+'background:#16a34a;">🔗 أنا هتصل بهوتسبوت زميلي</button>' +
+      '<button id="tsClose" style="'+BTN2+'">إغلاق</button>';
+    document.getElementById('tsHost').onclick = startHost;
+    document.getElementById('tsJoin').onclick = showJoin;
+    document.getElementById('tsClose').onclick = closeUi;
+  }
+  function setStatus(html){ const s = document.getElementById('tsStatus'); if(s) s.innerHTML = html; }
+  function closeUi(){ stopAll(); const o = document.getElementById('teamSyncOverlay'); if(o) o.remove(); }
+  function stopAll(){
+    timers.forEach(t => clearInterval(t)); timers = [];
+    if(mode === 'host'){ try{ QCSync.stopServer(); }catch(e){} }
+    mode = null;
+    try{ if(wakeLock){ wakeLock.release(); wakeLock = null; } }catch(e){}
+  }
+  async function keepAwake(){ try{ if(navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); }catch(e){} }
+
+  function startHost(){
+    mode = 'host'; keepAwake();
+    document.getElementById('tsBody').innerHTML =
+      '<div style="font-size:13px;line-height:1.7;">تأكد إن الهوتسبوت شغال، وسيب الشاشة مفتوحة على الصفحة دي. قول للزمايل يضغطوا "هتصل" ويستنوا.</div>' +
+      '<div id="tsStatus" style="margin:12px 0;padding:10px;border-radius:10px;background:#f3f4f6;font-size:14px;line-height:1.7;">⏳ بشغّل...</div>' +
+      '<button id="tsStop" style="'+BTN2+'">⏹ إنهاء المزامنة</button>';
+    document.getElementById('tsStop').onclick = showHome;
+    let clients = 0, gained = 0;
+    const refresh = () => setStatus('✅ شغال. اتصل ' + clients + ' زميل.<br>عندك ' + entries.length + ' تقرير (اتضاف لك ' + gained + ' من الزمايل).<br><small>سيب الصفحة مفتوحة لحد ما كل الزمايل يخلصوا، وبعدين اضغط إنهاء.</small>');
+    try{
+      QCSync.startServer(PORT, myItems(), ev => {
+        if(ev.type === 'update'){ clients = ev.clients; gained += mergeItems(ev.items); }
+        refresh();
+      }, err => setStatus('❌ ما قدرتش أشغّل: ' + err));
+    }catch(e){ setStatus('❌ ' + e); return; }
+    timers.push(
