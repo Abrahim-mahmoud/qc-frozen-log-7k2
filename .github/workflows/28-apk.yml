@@ -1,0 +1,63 @@
+name: Build APK with team sync
+on:
+  push:
+    paths:
+      - ".github/workflows/**"
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up persistent signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          set -e
+          mkdir -p "$HOME/.android"
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "ERROR: DEBUG_KEYSTORE_B64 secret missing; refusing to build with an unstable key"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+          echo "Using saved keystore from repo secrets"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android 2>&1 | grep -iE "alias|SHA" || true
+      - name: Build
+        run: |
+          set -e
+          npm i -g cordova
+          cordova create app com.abrahim.qclog "QC Frozen Log"
+          cat 22-part-0.txt 23-part-1.txt 27-part-2.txt 25-part-3.txt 26-part-4.txt > index-new.html
+          echo "f9598bac5ee4ae009e4ec6c4aa9603a5985c159acb3cf76e49668da0718486c7  index-new.html" | sha256sum -c -
+          mkdir -p qcsync-plugin/www qcsync-plugin/src/android
+          cp 13-plugin.xml qcsync-plugin/plugin.xml
+          cp 20-qcsync-js.txt qcsync-plugin/www/qcsync.js
+          cp 19-QCSync.java qcsync-plugin/src/android/QCSync.java
+          cp index-new.html app/www/index.html
+          cp 2-icon.png app/icon.png
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          cd app
+          sed -i 's#</widget>#    <icon src="icon.png" />\n</widget>#' config.xml
+          cat config.xml
+          cat > build.json <<JSON
+          {"android":{"debug":{"keystore":"$HOME/.android/debug.keystore","storePassword":"android","alias":"androiddebugkey","password":"android","keystoreType":"jks"}}}
+          JSON
+          cordova platform add android
+          cordova plugin add ../qcsync-plugin
+          sed -i 's#<head>#<head><script src="cordova.js"></script>#' www/index.html
+          grep -c 'cordova.js' www/index.html
+          cordova build android --debug --buildConfig=build.json
+          cp platforms/android/app/build/outputs/apk/debug/app-debug.apk ../QC-Frozen-Log.apk
+          cd ..
+          gh release create "apk-${{ github.run_number }}" QC-Frozen-Log.apk --title "QC Frozen Log APK" --notes "Debug-signed Android APK (stable signing key)"
