@@ -1,0 +1,10 @@
+var exec = require('cordova/exec');
+function call(action, args, ok, err){ exec(ok, err, 'QCSync', action, args || []); }
+module.exports = {
+  // keeps calling onEvent with {type:'started'|'update', clients:n, items:[{k,d}]}
+  startServer: function(port, items, onEvent, onError){ call('startServer', [port, items], onEvent, onError); },
+  push: function(items, ok, err){ call('push', [items], ok, err); },
+  stopServer: function(ok, err){ call('stopServer', [], ok, err); },
+  // sends items to host, answers with all of the host's items [{k,d}]
+  sync: function(host, port, deviceId, items, ok, err){ call('sync', [host, port, deviceId, items], ok, err); }
+};
