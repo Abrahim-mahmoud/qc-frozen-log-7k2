@@ -9,8 +9,7 @@
     "workflow_dispatch": {}
   },
   "permissions": {
-    "contents": "write",
-    "secrets": "write"
+    "contents": "write"
   },
   "jobs": {
     "build": {
@@ -40,7 +39,7 @@
           "env": {
             "KEYSTORE_B64": "${{ secrets.DEBUG_KEYSTORE_B64 }}"
           },
-          "run": "set -e\nmkdir -p \"$HOME/.android\"\nif [ -n \"$KEYSTORE_B64\" ]; then\n  printf '%s' \"$KEYSTORE_B64\" | base64 -d > \"$HOME/.android/debug.keystore\"\n  echo \"Using saved keystore from repo secrets\"\nelse\n  keytool -genkeypair -keystore \"$HOME/.android/debug.keystore\" -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10950 -storepass android -keypass android -dname \"CN=Android Debug,O=Android,C=US\"\n  gh secret set DEBUG_KEYSTORE_B64 --body \"$(base64 -w0 \"$HOME/.android/debug.keystore\")\"\n  echo \"Generated new keystore and saved it to repo secrets\"\nfi\nkeytool -list -keystore \"$HOME/.android/debug.keystore\" -storepass android"
+          "run": "set -e\nmkdir -p \"$HOME/.android\"\nif [ -n \"$KEYSTORE_B64\" ]; then\n  printf '%s' \"$KEYSTORE_B64\" | base64 -d > \"$HOME/.android/debug.keystore\"\n  echo \"Using saved keystore from repo secrets\"\nelse\n  keytool -genkeypair -keystore \"$HOME/.android/debug.keystore\" -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10950 -storepass android -keypass android -dname \"CN=Android Debug,O=Android,C=US\"\n  echo \"WARNING: no saved keystore secret found; using an ephemeral key for this build only\"\nfi\nkeytool -list -keystore \"$HOME/.android/debug.keystore\" -storepass android 2>&1 | grep -iE \"alias|SHA\" || true"
         },
         {
           "name": "Build",
