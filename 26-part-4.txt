@@ -1,0 +1,51 @@
+setInterval(() => { try{ QCSync.push(myItems()); }catch(e){} }, 3000));
+  }
+
+  function showJoin(){
+    ui(); mode = 'join'; keepAwake();
+    document.getElementById('tsBody').innerHTML =
+      '<div style="font-size:13px;line-height:1.7;">1) اتصل بشبكة هوتسبوت زميلك من إعدادات الواي فاي.<br>2) <b>اقفل بيانات الموبايل (الداتا)</b> وسيب الواي فاي بس.<br>3) سيب الصفحة دي مفتوحة. التطبيق هيدوّر على الزميل لوحده.</div>' +
+      '<div style="margin:10px 0 4px;font-size:12px;">لو ما لقاش الزميل، اكتب عنوان الهوتسبوت (مثال 192.168.43.1):</div>' +
+      '<input id="tsIp" inputmode="decimal" dir="ltr" placeholder="192.168.43.1" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:10px;font-size:15px;">' +
+      '<div id="tsStatus" style="margin:12px 0;padding:10px;border-radius:10px;background:#f3f4f6;font-size:14px;line-height:1.7;">⏳ بدوّر على الزميل...</div>' +
+      '<button id="tsStop" style="'+BTN2+'">⏹ إنهاء المزامنة</button>';
+    document.getElementById('tsStop').onclick = showHome;
+    let total = 0, ok = 0;
+    const tryHost = ip => new Promise((res, rej) => {
+      QCSync.sync(ip, PORT, devId(), myItems(), items => res({ ip, items }), e => rej(e));
+    });
+    const any = ps => new Promise(res => { let n = ps.length; if(!n) return res(null); ps.forEach(p => p.then(v => res(v), () => { if(--n === 0) res(null); })); });
+    let busy = false;
+    const cycle = async () => {
+      if(busy || mode !== 'join') return; busy = true;
+      try{
+        const manual = (document.getElementById('tsIp')||{}).value;
+        const list = []; [manual && manual.trim(), lastHost].concat(CANDIDATES).forEach(x => { if(x && list.indexOf(x) < 0) list.push(x); });
+        const r = await any((lastHost ? [lastHost] : list).map(tryHost).concat(manual && manual.trim() && manual.trim() !== lastHost ? [tryHost(manual.trim())] : []));
+        if(!r){ lastHost = null; setStatus('🔎 لسه مش لاقي الزميل. اتأكد إنك متصل بالهوتسبوت وإن الداتا مقفولة وإنه فاتح "أنا فتحت الهوتسبوت".'); }
+        else{
+          lastHost = r.ip; ok++;
+          total += mergeItems(r.items);
+          setStatus('✅ متصل بـ ' + r.ip + '<br>عندك ' + entries.length + ' تقرير (اتضاف لك ' + total + ' من الزمايل).<br><small>سيب الصفحة مفتوحة شوية لحد ما كل الزمايل يتصلوا، وبعدين اضغط إنهاء.</small>');
+        }
+      }catch(e){ setStatus('⚠️ ' + e); }
+      busy = false;
+    };
+    cycle();
+    timers.push(setInterval(cycle, 4000));
+  }
+
+  function open(){
+    if(!(window.QCSync && window.QCSync.sync)){
+      showAlert('المزامنة بتشتغل في تطبيق الأندرويد بس، مش في المتصفح.');
+      return;
+    }
+    ui(); showHome();
+  }
+
+  const btn = document.getElementById('teamSyncBtn');
+  if(btn) btn.addEventListener('click', open);
+})();
+</script>
+</body>
+</html>
