@@ -1,0 +1,323 @@
+<script>
+// ============================================================
+// WHOLE-APP LANGUAGE LAYER: Arabic labels -> English when the app language is English
+// Driven by the same key the Line Report tab uses (app-language-v1).
+// ============================================================
+(function(){
+  var LANG_KEY = 'app-language-v1';
+  var DOC_TITLE = {ar:'سجل تقارير الفروزن — QC', en:'Frozen Log — QC'};
+  var DICT = {
+  "سجل تقارير الفروزن — QC": "Frozen Reports Log — QC",
+  "سجل تقارير الفروزن": "Frozen Reports Log",
+  "تجميع وإحصاء آلي للورديات": "Automatic shift collection and stats",
+  "تقرير فروزن": "Frozen report",
+  "سجل الوردية": "Shift log",
+  "تقرير نهاية الوردية": "End-of-shift report",
+  "وزنات كريسكو": "Kresco weights",
+  "تقرير الخط": "Line report",
+  "تنبيه: وردية سابقة": "Alert: previous shift",
+  "✖️ تجاهل التنبيه": "✖️ Dismiss alert",
+  "🗑️ مسح التقارير القديمة": "🗑️ Clear old reports",
+  "📝 تقرير فروزن جديد": "📝 New frozen report",
+  "الخط المستهدف": "Target line",
+  "عدد الكراتين": "Carton count",
+  "قوالب جاهزة:": "Presets:",
+  "نص التقرير": "Report text",
+  "إدراج سريع (تم إيقاف):": "Quick insert (disabled):",
+  "L (رقم الوحدة الفرعية)": "L (sub-unit number)",
+  "عدد الأكياس": "Bag count",
+  "📋 حفظ ونسخ التقرير فورًا": "📋 Save and copy the report now",
+  "📋 نسخ يدوي (في حال تعذّر النسخ التلقائي)": "📋 Manual copy (if auto-copy fails)",
+  "🗑️ بدء وردية جديدة (حذف السجل)": "🗑️ Start a new shift (clear the log)",
+  "اضغط هنا في بداية كل وردية جديدة لضمان دقة الحسابات": "Tap here at the start of every shift so the numbers stay accurate",
+  "↩️ استرجاع الوردية المحذوفة": "↩️ Restore the deleted shift",
+  "مشاركة ودمج التقارير": "Share and merge reports",
+  "نسخ كل تقارير الوردية": "Copy all shift reports",
+  "لصق ودمج من واتساب": "Paste and merge from WhatsApp",
+  "مزامنة الفريق (هوتسبوت)": "Team sync (hotspot)",
+  "الصق تقارير الزميل هنا (يمكن لصق رسائل واتساب متتالية كما هي، وستُحذف الإضافات الخاصة بواتساب مثل الاسم والتاريخ والوقت تلقائيًا)": "Paste your colleague's reports here (you can paste WhatsApp messages as they are; WhatsApp extras like name, date and time are removed automatically)",
+  "✅ دمج التقارير": "✅ Merge reports",
+  "📦 تقارير الوردية الحالية": "📦 Current shift reports",
+  "جميع الخطوط": "All lines",
+  "لا توجد تقارير مسجّلة في هذه الوردية بعد": "No reports logged in this shift yet",
+  "بيانات تقرير نهاية الوردية": "End-of-shift report data",
+  "خط الإنتاج": "Production line",
+  "فلتر L (كريسكو فقط — اختياري)": "L filter (Kresco only — optional)",
+  "الوردية": "Shift",
+  "الوردية الأولى (صباحية)": "First shift (morning)",
+  "الوردية الثانية (مسائية)": "Second shift (evening)",
+  "التاريخ": "Date",
+  "الإنتاجية لكل طعم": "Output per flavor",
+  "+ إضافة طعم إضافي لنفس الوردية": "+ Add another flavor to the same shift",
+  "كرتونة فروزن": "Frozen cartons",
+  "إجمالي البالتات": "Total pallets",
+  "تقارير الخط": "Line reports",
+  "في السجل الحالي": "In the current log",
+  "نسبة الفروزن": "Frozen ratio",
+  "✓ توليد تقرير الوردية ونسخه فورًا": "✓ Generate the shift report and copy it now",
+  "الخط": "Line",
+  "نطاق الحساب (كريسكو فقط — اختياري)": "Scope (Kresco only — optional)",
+  "الخط كله": "Whole line",
+  "الإنتاجية (Master Box)": "Output (Master Box)",
+  "يُحسب الفروزن تلقائيًا من تقارير هذا الخط فقط في السجل الحالي": "Frozen is calculated automatically from this line's reports in the current log only",
+  "📋 توليد التقرير ونسخه": "📋 Generate and copy the report",
+  "📝 إدخال الأوزان": "📝 Enter weights",
+  "📊 الإحصائيات": "📊 Statistics",
+  "⚖️ وزنات كريسكو": "⚖️ Kresco weights",
+  "اختر L / Automation واحدة أو أكثر لتسجيل وزناتها الآن": "Choose one or more L / Automation units to record their weights now",
+  "Out (تلقائي)": "Out (auto)",
+  "مواصفة الوزن (تُعدَّل من الإعدادات فقط)": "Weight spec (edited in Settings only)",
+  "📋 توليد الرسالة ونسخها": "📋 Generate and copy the message",
+  "📥 استيراد وزنات من شخص آخر": "📥 Import weights from someone else",
+  "إظهار": "Show",
+  "الصق رسالة وزنات كريسكو التي أرسلها إليك زميلك بنفس الشكل المعتاد، وسيتم استخراج القراءات منها وتسجيلها في الإحصائيات تلقائيًا، دون الحاجة إلى إعادة كتابتها يدويًا.": "Paste the Kresco weights message a colleague sent you in the usual format. The readings are extracted and recorded in the statistics automatically, with no retyping.",
+  "✅ استيراد وتسجيل": "✅ Import and record",
+  "🗓️ فترة التحليل": "🗓️ Analysis period",
+  "الفترة": "Period",
+  "الوردية الحالية": "Current shift",
+  "يوم محدد (وردية واحدة)": "Specific day (one shift)",
+  "أسبوعي (آخر 7 أيام)": "Weekly (last 7 days)",
+  "شهري (آخر 30 يوم)": "Monthly (last 30 days)",
+  "الأولى": "First",
+  "الثانية": "Second",
+  "📊 إحصائيات الماكينات": "📊 Machine statistics",
+  "محسوبة من جولات الوزن المسجّلة خلال الفترة المختارة أعلاه. القراءات على STOP لا تدخل في أي حساب.": "Calculated from the weighing rounds recorded in the period chosen above. Readings on STOP are not counted.",
+  "اختر L": "Choose L",
+  "🔀 مقارنة كل الـL مع بعض": "🔀 Compare all L units",
+  "مقارنة سريعة بين كل الـL / Automation المسجّلة.": "A quick comparison of all recorded L / Automation units.",
+  "📈 مقارنة الماكينات": "📈 Machine comparison",
+  "المنطقة المظلّلة تمثّل مواصفة الوزن. العلامة الملوّنة هي متوسط كل ماكينة — أخضر = داخل المواصفة، أحمر = خارجها.": "The shaded band is the weight spec. Each colored dot is that machine's average — green = within spec, red = outside it.",
+  "اختر الـL": "Choose the L",
+  "📉 Trend (اختياري)": "📉 Trend (optional)",
+  "تتبّع استقرار أو تذبذب وزن ماكينة أو L واحدة عبر الزمن، والاقتراب من حدود المواصفة.": "Track how steady or unstable one machine's or one L's weight is over time, and how close it gets to the spec limits.",
+  "النوع": "Type",
+  "الاختيار": "Selection",
+  "→ رجوع": "→ Back",
+  "اللغة": "Language",
+  "لغة قالب تقرير الخط (باقي التطبيق بالعربي حاليًا).": "Line report language (the rest of the app is Arabic for now).",
+  "🏭 إدارة الخطوط والأطعمة": "🏭 Lines and flavors",
+  "+ إضافة خط جديد": "+ Add a new line",
+  "💾 حفظ الإعدادات": "💾 Save settings",
+  "↩️ استرجاع الإعدادات الافتراضية": "↩️ Restore default settings",
+  "🔀 فلتر L في تقرير نهاية الوردية والإنتاجية": "🔀 L filter in the end-of-shift report and Productivity",
+  "إظهار فلتر L في تقرير نهاية الوردية وProductivity": "Show the L filter in the end-of-shift report and Productivity",
+  "⚡ قوالب العدد الجاهزة": "⚡ Carton count presets",
+  "القالب الأول": "Preset one",
+  "القالب الثاني": "Preset two",
+  "القالب الثالث": "Preset three",
+  "💾 حفظ القوالب": "💾 Save presets",
+  "⚖️ إعدادات أوزان كريسكو": "⚖️ Kresco weight settings",
+  "عنوان رسالة الوزنات": "Weights message title",
+  "🏭 إدارة L / Automation": "🏭 L / Automation setup",
+  "+ إضافة L / Automation جديدة": "+ Add a new L / Automation",
+  "📏 المواصفة": "📏 Spec",
+  "💾 حفظ التعديل": "💾 Save changes",
+  "🎨 الثيمات": "🎨 Themes",
+  "🛟 النسخة الاحتياطية": "🛟 Backup",
+  "لا توجد نسخة احتياطية محفوظة بعد": "No backup saved yet",
+  "♻️ استرجاع آخر نسخة احتياطية": "♻️ Restore the last backup",
+  "تصميم وإعداد": "Designed and set up by",
+  "البيانات محفوظة تلقائيًا على جهازك حتى تبدأ وردية جديدة": "Your data is saved on this device until you start a new shift",
+  "الإعدادات": "Settings",
+  "مثال: 90": "e.g. 90",
+  "مسح": "Clear",
+  "اكتب التقرير هنا كما يُرسل للمجموعة...": "Write the report here the way it is sent to the group...",
+  "مثال: 5": "e.g. 5",
+  "الصق التقارير هنا...": "Paste the reports here...",
+  "🔍 بحث في التقارير...": "🔍 Search reports...",
+  "مثال: 3500": "e.g. 3500",
+  "الصق رسالة الوزنات هنا كاملة...": "Paste the whole weights message here...",
+  "مثال: الأولى": "e.g. First",
+  "نسخ": "Copy",
+  "تعديل": "Edit",
+  "حذف": "Delete",
+  "اختر L واحدة أو أكثر أعلاه لتظهر خانات الوزن": "Select one or more L above to show the weight fields",
+  "الأطعمة": "Foods",
+  "+ إضافة": "+ Add",
+  "عدد كراتين/بالتة": "Cartons per pallet",
+  "الطعم الافتراضي (اختياري)": "Default flavor (optional)",
+  "حجم العينة (لحساب QDI)": "Sample size (for QDI)",
+  "🗑️ حذف هذا الخط": "🗑️ Delete this line",
+  "شطة وليمون": "Chili & Lemon",
+  "جبنة": "Cheese",
+  "صلصة مكسيكي": "Mexican Sauce",
+  "كباب": "Kebab",
+  "فلفل حلو": "Sweet Pepper",
+  "فراخ كوري": "Korean Chicken",
+  "ليمون حلو": "Sweet Lemon",
+  "حار نار": "Extra Hot",
+  "فراخ حارة": "Hot Chicken",
+  "خضار": "Vegetables",
+  "سجق": "Sausage",
+  "كوري أصلي": "Original Korean",
+  "🌙 داكن عصري (افتراضي)": "🌙 Modern dark (default)",
+  "☀️ فاتح دافئ فائق الوضوح": "☀️ Warm light, extra clear",
+  "🖤 أسود نقي تباين عالي (OLED)": "🖤 Pure black, high contrast (OLED)",
+  "🔮 تيتانيوم ونيلي ملكي": "🔮 Royal titanium & indigo",
+  "مفتاح واحد يتحكم في ظهور فلتر L (لخطوط كريسكو) في تاب \"تقرير نهاية الوردية\" وتاب \"Productivity\" معًا. فلتر L في سجل الفروزن نفسه دايمًا ظاهر ومش متأثر بالمفتاح ده.": "One switch controls the L filter (Kresco lines) in the \"Shift Report\" tab and the \"Productivity\" tab together. The L filter in the Frozen Log itself is always shown and is not affected by this switch.",
+  "الأرقام الثلاثة اللي بتظهر كأزرار سريعة لاختيار عدد الكراتين في تاب \"تقرير فروزن\".": "The three numbers shown as quick buttons for choosing the carton count in the \"Frozen Report\" tab.",
+  "أصبح كريسكو دورًا واحدًا مقسّمًا إلى عدد من الـL (Automation)، لكل واحدة منها عدد مختلف من الماكينات. أضِف/احذف/عدِّل هنا عند تغيّر المصنع فعليًا.": "Kresco is now one line split into several L (Automation) units, each with a different number of machines. Add, delete or edit here when the factory actually changes.",
+  "المواصفة موحّدة لجميع الـL والماكينات حاليًا، وتظهر في تاب \"وزنات كريسكو\" كنص للعرض فقط.": "The spec is currently the same for all L units and machines, and appears in the \"Kresco Weights\" tab as display-only text.",
+  "اختر شكل الألوان الذي يناسبك أكثر. يمكن أيضًا التنقل السريع بينها من الزر الدائري بجانب ⚙️ أعلى الصفحة.": "Pick the color scheme that suits you best. You can also switch quickly from the round button next to ⚙️ at the top of the page.",
+  "تُحفظ نسخة احتياطية من تقارير الوردية تلقائيًا كل ساعة (وأيضًا فور إضافة تقرير جديد) على نفس الجهاز.": "Shift reports are backed up automatically every hour (and right after any new report) on this device."
+  };
+  var PATTERNS = [
+  [/^الافتراضي لهذا الخط: (\d+) كرتونة\/بالتة — يمكن تعديله لكل طعم على حدة$/u, "Default for this line: $1 cartons/pallet — editable per flavor"],
+  [/^(\d+)\s*ماكينة$/u, "$1 machines"],
+  [/^(\d+)\s*خطوط$/u, "$1 lines"],
+  [/^([\d.,]+\s*[-–]\s*[\d.,]+)\s*جرام$/u, "$1 g"],
+  [/^(\d+(?:\.\d+)?)\s*جرام$/u, "$1 g"],
+  [/^(\d+)\s*كرتونة$/u, "$1 cartons"],
+  [/^(\d+)\s*بالتة$/u, "$1 pallets"],
+  [/^(\d+)\s*ماكينة من (\d+)$/u, "$1 of $2 machines"],
+  [/^(\d+)\s*خط$/u, "$1 lines"]
+  ];
+  var HINT_OLD_AR = 'لغة قالب تقرير الخط (باقي التطبيق بالعربي حاليًا).';
+  var HINT_NEW_AR = 'لغة التطبيق كلها (عربي / إنجليزي).';
+  var HINT_NEW_EN = 'App language: switches the whole app between Arabic and English.';
+
+  function patchLangHint(){
+    try{
+      var el = document.querySelector('[data-ar="'+HINT_OLD_AR+'"]');
+      if(!el) return;
+      el.setAttribute('data-ar', HINT_NEW_AR);
+      el.setAttribute('data-en', HINT_NEW_EN);
+      el.textContent = (lang === 'en') ? HINT_NEW_EN : HINT_NEW_AR;
+    }catch(e){}
+  }
+
+  function setDir(){
+    try{
+      var d = (lang === 'en') ? 'ltr' : 'rtl';
+      document.documentElement.setAttribute('dir', d);
+      if(document.body) document.body.setAttribute('dir', d);
+    }catch(e){}
+  }
+  var origText = new WeakMap();
+  var origAttr = new WeakMap();
+  var lang = 'ar';
+  var applying = false;
+
+  function skipped(el){
+    if(!el || !el.closest) return true;
+    if(el.closest('#view-line')) return true;
+    if(el.closest('[data-ar]')) return true;
+    return false;
+  }
+
+  function tr(text){
+    var key = text.trim();
+    if(!key) return null;
+    if(Object.prototype.hasOwnProperty.call(DICT, key)) return DICT[key];
+    for(var i=0;i<PATTERNS.length;i++){
+      try{ if(PATTERNS[i][0].test(key)) return key.replace(PATTERNS[i][0], PATTERNS[i][1]); }catch(e){}
+    }
+    return null;
+  }
+
+  function doText(node){
+    var raw = node.nodeValue;
+    if(!raw) return;
+    if(lang === 'en'){
+      var en = tr(raw);
+      if(en === null || en === raw.trim()) return;
+      if(!origText.has(node)) origText.set(node, raw);
+      var lead = (raw.match(/^\s*/) || [''])[0];
+      var trail = (raw.match(/\s*$/) || [''])[0];
+      node.nodeValue = lead + en + trail;
+    } else if(origText.has(node)){
+      node.nodeValue = origText.get(node);
+    }
+  }
+
+  function walk(root){
+    if(!root) return;
+    var nodes = [];
+    if(root.nodeType === 3){ if(root.parentElement && !skipped(root.parentElement)) nodes.push(root); }
+    else {
+      var tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode: function(n){
+          var p = n.parentElement;
+          if(!p) return NodeFilter.FILTER_REJECT;
+          var tag = p.tagName;
+          if(tag === 'SCRIPT' || tag === 'STYLE') return NodeFilter.FILTER_REJECT;
+          if(skipped(p)) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      while(tw.nextNode()) nodes.push(tw.currentNode);
+    }
+    for(var i=0;i<nodes.length;i++){ try{ doText(nodes[i]); }catch(e){} }
+  }
+
+  function doAttrs(){
+    var els = document.querySelectorAll('[placeholder],[title]');
+    for(var i=0;i<els.length;i++){
+      var el = els[i];
+      if(skipped(el)) continue;
+      var attrs = ['placeholder','title'];
+      for(var j=0;j<attrs.length;j++){
+        var a = attrs[j];
+        var v = el.getAttribute(a);
+        if(v === null) continue;
+        var en = tr(v);
+        if(en === null) continue;
+        var store = origAttr.get(el) || {};
+        if(store[a] === undefined) store[a] = v;
+        origAttr.set(el, store);
+        try{ el.setAttribute(a, lang === 'en' ? en : store[a]); }catch(e){}
+      }
+    }
+  }
+
+  function apply(){
+    applying = true;
+    try{ document.title = (lang === 'en') ? DOC_TITLE.en : DOC_TITLE.ar; }catch(e){}
+    setDir();
+    patchLangHint();
+    try{ walk(document.body); }catch(e){}
+    try{ doAttrs(); }catch(e){}
+    applying = false;
+  }
+
+  var obs = null;
+  function observe(){
+    if(obs || !document.body) return;
+    obs = new MutationObserver(function(muts){
+      if(applying || lang !== 'en') return;
+      applying = true;
+      try{
+        for(var i=0;i<muts.length;i++){
+          var m = muts[i];
+          if(m.type === 'characterData'){ if(m.target.parentElement && !skipped(m.target.parentElement)) doText(m.target); }
+          else if(m.addedNodes){ for(var k=0;k<m.addedNodes.length;k++) walk(m.addedNodes[k]); }
+        }
+        doAttrs();
+      }catch(e){}
+      applying = false;
+    });
+    obs.observe(document.body, {childList:true, subtree:true, characterData:true});
+  }
+
+  function setLang(v){
+    lang = (v === 'en') ? 'en' : 'ar';
+    apply();
+  }
+
+  function init(){
+    var saved = null;
+    try{ saved = localStorage.getItem(LANG_KEY); }catch(e){}
+    if(saved === 'en' || saved === 'ar') lang = saved;
+    apply();
+    observe();
+    var sel = document.getElementById('langSelectSetting');
+    if(sel){
+      if(saved !== 'en' && saved !== 'ar' && sel.value) lang = sel.value === 'en' ? 'en' : 'ar';
+      sel.addEventListener('change', function(){ setLang(sel.value); });
+    }
+    window.addEventListener('storage', function(e){ if(e.key === LANG_KEY) setLang(e.newValue); });
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+</script>
