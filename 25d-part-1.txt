@@ -600,12 +600,14 @@ document.getElementById('generateShiftBtn').addEventListener('click', async ()=>
 
   try{
     const pct = ((frozenTotal/totalProduction)*100).toFixed(1);
-    const prefix = line.label.includes('Kresco') ? 'كريسكو ' : '';
+    const EN_REPORT = (function(){ try{ return localStorage.getItem('app-language-v1') === 'en'; }catch(e){ return false; } })();
+    const prefix = line.label.includes('Kresco') ? (EN_REPORT ? 'Kresco ' : 'كريسكو ') : '';
 
     let approvedLines = '';
     rows.forEach(r=>{
       const pallets = roundBale(r.production/(r.pallet||90));
-      approvedLines += `*${pallets} بالته ${prefix}${r.flavor}*\n`;
+      const flavorTxt = (EN_REPORT && typeof window.qcFlavorEN === 'function') ? window.qcFlavorEN(r.flavor) : r.flavor;
+      approvedLines += EN_REPORT ? `*${pallets} Pallets ${prefix}${flavorTxt}*\n` : `*${pallets} بالته ${prefix}${flavorTxt}*\n`;
     });
     approvedLines = approvedLines.trim();
 
