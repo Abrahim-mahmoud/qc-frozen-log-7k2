@@ -1,0 +1,32 @@
+<script>
+(function(){
+  function hexOf(v){
+    v=(v||'').trim();
+    if(/^#[0-9a-f]{6}$/i.test(v)) return v.toUpperCase();
+    if(/^#[0-9a-f]{3}$/i.test(v)) return ('#'+v[1]+v[1]+v[2]+v[2]+v[3]+v[3]).toUpperCase();
+    var m=v.match(/rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/);
+    if(m) return '#'+[m[1],m[2],m[3]].map(function(x){return ('0'+(+x).toString(16)).slice(-2);}).join('').toUpperCase();
+    return null;
+  }
+  function apply(){
+    try{
+      var sb=window.StatusBar; if(!sb) return;
+      var cs=getComputedStyle(document.body);
+      var hex=hexOf(cs.getPropertyValue('--bg'))||hexOf(getComputedStyle(document.body).backgroundColor)||'#1B1D22';
+      var r=parseInt(hex.substr(1,2),16), g=parseInt(hex.substr(3,2),16), b=parseInt(hex.substr(5,2),16);
+      var lum=(0.299*r+0.587*g+0.114*b)/255;
+      try{ sb.overlaysWebView(false); }catch(e){}
+      sb.backgroundColorByHexString(hex);
+      if(lum>0.55) sb.styleDefault(); else sb.styleLightContent();
+      var mt=document.querySelector('meta[name="theme-color"]');
+      if(mt) mt.setAttribute('content',hex);
+    }catch(e){ console.error('statusbar sync failed',e); }
+  }
+  document.addEventListener('deviceready',function(){ apply(); setTimeout(apply,600); },false);
+  if(window.MutationObserver){
+    var mo=new MutationObserver(function(){ setTimeout(apply,50); });
+    mo.observe(document.documentElement,{attributes:true,attributeFilter:['class','data-theme','style']});
+    mo.observe(document.body,{attributes:true,attributeFilter:['class','data-theme','style']});
+  }
+})();
+</script>
