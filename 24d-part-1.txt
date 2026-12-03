@@ -1,0 +1,1270 @@
+    const btnContainer = document.getElementById('customModalButtons');
+    msgEl.textContent = message;
+    btnContainer.innerHTML = '';
+    buttons.forEach(b=>{
+      const btnEl = document.createElement('button');
+      btnEl.className = 'btn ' + (b.primary ? 'btn-primary' : 'btn-secondary');
+      btnEl.textContent = b.label;
+      btnEl.onclick = ()=>{
+        overlay.style.display = 'none';
+        resolve(b.value);
+      };
+      btnContainer.appendChild(btnEl);
+    });
+    overlay.style.display = 'flex';
+  });
+}
+function showConfirm(message){
+  return showModal(message, [
+    {label:'إلغاء', value:false, primary:false},
+    {label:'تأكيد', value:true, primary:true}
+  ]);
+}
+function showAlert(message){
+  return showModal(message, [
+    {label:'حسنًا', value:true, primary:true}
+  ]);
+}
+
+// ============================================================
+// STAT EXPLANATIONS — tap any number in the weight stats to see, in one short
+// plain-language line, what it means. No jargon.
+// ============================================================
+const STAT_EXPLANATIONS = {
+  average: ['المتوسط', 'متوسط كل القراءات المسجّلة. كلما اقترب من منتصف المواصفة كان أفضل.'],
+  readings: ['عدد القراءات', 'عدد مرات الوزن التي سُجّلت خلال الفترة المختارة أعلاه.'],
+  outOfSpec: ['خارج المواصفة', 'عدد القراءات التي كانت أقل من الحد الأدنى أو أكثر من الحد الأقصى للمواصفة.'],
+  status: ['الحالة', 'هل متوسط القراءات ضمن نطاق المواصفة المسموح به أم لا.'],
+};
+function explainStat(key){
+  const [title, text] = STAT_EXPLANATIONS[key];
+  showAlert(`${title}\n\n${text}`);
+}
+
+// ============================================================
+// ESCAPING HELPER (fix #2: comprehensive escaping, used everywhere user text is shown)
+// ============================================================
+function escapeHtml(str){
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// ============================================================
+// CLIPBOARD HELPER (works even when navigator.clipboard is blocked)
+// ============================================================
+async function copyText(text){
+  try{
+    if(navigator.clipboard && window.isSecureContext){
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  }catch(e){ /* fall through to fallback */ }
+  try{
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.left = '0';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  }catch(e){
+    return false;
+  }
+}
+
+// ============================================================
+// LINES CONFIG (fix #4: stable id separate from editable label)
+// ============================================================
+const DEFAULT_LINES = [
+  {id:'line-1', label:'Line 1', pallet:108, sampleSize:200, defaultFlavor:null, flavors:['فراخ حارة','خضار','سجق','كوري أصلي']},
+  {id:'line-2', label:'Line 2', pallet:108, sampleSize:200, defaultFlavor:null, flavors:['فراخ حارة','خضار','سجق','كوري أصلي']},
+  {id:'line-3', label:'Line 3', pallet:108, sampleSize:200, defaultFlavor:null, flavors:['فراخ حارة','خضار','سجق','كوري أصلي']},
+  {id:'line-4', label:'Line 4', pallet:108, sampleSize:200, defaultFlavor:'كوري أصلي', flavors:['كوري أصلي','فراخ حارة','خضار','سجق']},
+  {id:'kresco-ground', label:'Kresco Ground floor', pallet:105, sampleSize:200, defaultFlavor:null, flavors:['شطة وليمون','جبنة','صلصة مكسيكي','كباب','فلفل حلو','فراخ كوري','ليمون حلو'], aliases:['كريسكو الدور الارضي','كريسكو الدور الأرضي','كريسكو الأرضي','كريسكو الارضي']},
+  {id:'kresco-new', label:'Kresco New floor', pallet:105, sampleSize:200, defaultFlavor:null, flavors:['شطة وليمون','جبنة','صلصة مكسيكي','كباب','فلفل حلو','فراخ كوري','ليمون حلو'], aliases:['كريسكو الدور الجديد','كريسكو الجديد']},
+  {id:'kresco-third', label:'Kresco third floor', pallet:105, sampleSize:200, defaultFlavor:null, flavors:['شطة وليمون','جبنة','صلصة مكسيكي','كباب','فلفل حلو','فراخ كوري','ليمون حلو'], aliases:['كريسكو الدور الثالث','كريسكو الثالث','كريسكو تالت']},
+  {id:'snacks-third', label:'Snacks third floor', pallet:126, sampleSize:500, defaultFlavor:null, flavors:['سجق','خضار','فلفل حلو','شطة وليمون','كباب','حار نار']}
+];
+let LINES = JSON.parse(JSON.stringify(DEFAULT_LINES));
+
+function getLine(id){ return LINES.find(l=>l.id===id) || LINES[0]; }
+
+// ============================================================
+// KRESCO FROZEN-REPORT L-SPLIT (distinct from the separate Kresco Weights
+// L system in the "وزنات كريسكو" tab — same naming, unrelated data). Each
+// Kresco frozen report can carry exactly one L number, used for duplicate
+// detection, zero-carton alerts, log filtering, and end-of-shift per-L totals.
+// ============================================================
+function isKrescoLineId(id){ return id==='kresco-ground' || id==='kresco-new' || id==='kresco-third'; }
+
+// Mirrors the existing carton-count extraction style (match a number next to
+// a keyword, anywhere in the text) — here, a number next to the letter L,
+// upper or lower case, with or without a space. Returns null if absent;
+// never guesses.
+function extractLNumber(text){
+  const match = text.match(/\bL\s*-?\s*(\d{1,2})\b/i);
+  return match ? Number(match[1]) : null;
+}
+
+// ============================================================
+// REUSABLE TAG-CHIP EDITOR (fixes #1: simpler than editing one long
+// comma-separated string on a phone keyboard). Used for line flavors and
+// Kresco machine numbers. The DOM is the source of truth — read current
+// values any time via getTagChipValues(container).
+// ============================================================
+function makeTagChip(value, inputType, chipsWrap, minCount){
+  const chip = document.createElement('span');
+  chip.className = 'tag-chip';
+  chip.dataset.value = value;
+  const textSpan = document.createElement('span');
+  textSpan.textContent = value;
+  const removeBtn = document.createElement('button');
+  removeBtn.type = 'button'; removeBtn.className = 'tag-chip-remove'; removeBtn.textContent = '×';
+  removeBtn.title = 'حذف';
+  removeBtn.addEventListener('click', async ()=>{
+    if(minCount>0 && chipsWrap.querySelectorAll('.tag-chip').length <= minCount){
+      await showAlert(minCount===1 ? 'يجب الإبقاء على عنصر واحد على الأقل' : `يجب الإبقاء على ${minCount} عناصر على الأقل`);
+      return;
+    }
+    chip.remove();
+  });
+  chip.appendChild(textSpan);
+  chip.appendChild(removeBtn);
+  return chip;
+}
+function renderTagChips(container, items, placeholder, inputType, minCount){
+  minCount = minCount || 0;
+  container.innerHTML = '';
+  const chipsWrap = document.createElement('div');
+  chipsWrap.className = 'tag-chip-wrap';
+  items.forEach(item=>chipsWrap.appendChild(makeTagChip(item, inputType, chipsWrap, minCount)));
+  container.appendChild(chipsWrap);
+
+  const addRow = document.createElement('div');
+  addRow.className = 'tag-chip-add-row';
+  const input = document.createElement('input');
+  input.type = inputType || 'text';
+  input.className = 'tag-chip-input';
+  input.placeholder = placeholder || 'أضف عنصر جديد...';
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button'; addBtn.className = 'btn btn-secondary'; addBtn.textContent = '+ إضافة';
+  function doAdd(){
+    const val = input.value.trim();
+    if(!val) return;
+    chipsWrap.appendChild(makeTagChip(val, inputType, chipsWrap, minCount));
+    input.value = '';
+    input.focus();
+  }
+  addBtn.addEventListener('click', doAdd);
+  input.addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ e.preventDefault(); doAdd(); } });
+  addRow.appendChild(input);
+  addRow.appendChild(addBtn);
+  container.appendChild(addRow);
+}
+function getTagChipValues(container){
+  return [...container.querySelectorAll('.tag-chip')].map(c=>c.dataset.value);
+}
+
+
+// Bale/pallet rounding rule: exactly .50 rounds DOWN, only strictly above .50 rounds up.
+// This differs from Math.round(), which always rounds .50 up (Math.round(33.5) === 34).
+// Examples: 33.20→33, 33.49→33, 33.50→33, 33.51→34, 33.80→34
+function roundBale(x){
+  const floor = Math.floor(x);
+  const decimal = Math.round((x - floor) * 1e6) / 1e6; // guard against float noise (e.g. 0.49999999998)
+  return decimal > 0.5 ? floor + 1 : floor;
+}
+function genLineId(){ return 'line-' + Date.now() + '-' + Math.floor(Math.random()*1000); }
+
+// ---------- QDI calculation ----------
+const DEFECT_WEIGHTS = { A:100, B:65, C:30 };
+function computeQDI(counts, sampleSize){
+  const a = Number(counts.A)||0, b = Number(counts.B)||0, c = Number(counts.C)||0;
+  if(a===0 && b===0 && c===0) return null; // no footer if nothing filled in
+  const total = a*DEFECT_WEIGHTS.A + b*DEFECT_WEIGHTS.B + c*DEFECT_WEIGHTS.C;
+  return Math.round((total/sampleSize)*100)/100; // 2 decimal places
+}
+function buildEntryText(lineLabel, rawText, qdi, lNumber){
+  let txt = `*${lineLabel}*\n${rawText}`;
+  const rawAlreadyShowsL = extractLNumber(rawText) !== null;
+  const lLine = (lNumber!=null && !rawAlreadyShowsL) ? `*L ${lNumber}*` : null;
+  if(lLine || qdi !== null){
+    txt += '\n\n';
+    if(lLine) txt += lLine + (qdi !== null ? '\n' : '');
+    if(qdi !== null) txt += `*QDI = ${qdi.toFixed(2)}*`;
+  }
+  return txt;
+}
+
+async function loadLinesConfig(){
+  const raw = await storageGet('lines-config-v2');
+  if(raw){
+    try{
+      const parsed = JSON.parse(raw);
+      if(Array.isArray(parsed) && parsed.length>0) LINES = parsed;
+    }catch(e){}
+  }
+}
+async function saveLinesConfig(){
+  await storageSet('lines-config-v2', JSON.stringify(LINES));
+}
+
+// One-time migration: if a Kresco line's flavors are still exactly the old
+// default set (meaning the person never customized them), switch them to the
+// new requested list. Anything already edited by hand is left untouched.
+async function migrateKrescoFlavorsIfDefault(){
+  const OLD_DEFAULT = ['شطة وليمون','فلفل حلو','جبنه','صلصة مكسيكي'];
+  const ACCIDENTAL_SPLIT = ['شطة','ليمون','جبنة','صلصة مكسيكي','كباب','فلفل حلو','فراخ كوري','ليمون حلو'];
+  const NEW_DEFAULT = ['شطة وليمون','جبنة','صلصة مكسيكي','كباب','فلفل حلو','فراخ كوري','ليمون حلو'];
+  const sameSet = (a,b) => a.length===b.length && [...a].sort().join('|')===[...b].sort().join('|');
+  let changed = false;
+  LINES.forEach(l=>{
+    if(['kresco-ground','kresco-new','kresco-third'].includes(l.id) && (sameSet(l.flavors, OLD_DEFAULT) || sameSet(l.flavors, ACCIDENTAL_SPLIT))){
+      l.flavors = [...NEW_DEFAULT];
+      if(l.defaultFlavor === 'شطة وليمون' || l.defaultFlavor === 'شطة') l.defaultFlavor = null;
+      changed = true;
+    }
+  });
+  if(changed) await saveLinesConfig();
+}
+
+// One-time migration: existing saved Kresco lines predate the `aliases`
+// field (Arabic header text recognized during merge detection) — backfill
+// it in from the current defaults, without touching anything else about
+// the line.
+async function migrateKrescoLineAliasesIfMissing(){
+  let changed = false;
+  const defaultsById = { 'kresco-ground':['كريسكو الدور الارضي','كريسكو الدور الأرضي','كريسكو الأرضي','كريسكو الارضي'],
+    'kresco-new':['كريسكو الدور الجديد','كريسكو الجديد'],
+    'kresco-third':['كريسكو الدور الثالث','كريسكو الثالث','كريسكو تالت'] };
+  LINES.forEach(l=>{
+    if(defaultsById[l.id] && (!l.aliases || l.aliases.length===0)){
+      l.aliases = defaultsById[l.id];
+      changed = true;
+    }
+  });
+  if(changed) await saveLinesConfig();
+}
+
+// One-time migration: Line 1 and Line 2 are new — add them (matching Line 3/4's
+// flavor list) if an existing saved config predates them. Also bumps Line 1-4's
+// pallet size from the old default (90) to the new one (108), but only for lines
+// still sitting at that old default — anyone who already customized their own
+// pallet size keeps it untouched.
+async function migrateLine1And2IfMissing(){
+  let changed = false;
+  const SHARED_FLAVORS = ['فراخ حارة','خضار','سجق','كوري أصلي'];
+
+  if(!LINES.some(l=>l.id==='line-2')){
+    const idx = LINES.findIndex(l=>l.id==='line-3');
+    LINES.splice(idx>=0 ? idx : 0, 0, {id:'line-2', label:'Line 2', pallet:108, sampleSize:200, defaultFlavor:null, flavors:[...SHARED_FLAVORS]});
+    changed = true;
+  }
+  if(!LINES.some(l=>l.id==='line-1')){
+    const idx = LINES.findIndex(l=>l.id==='line-2');
+    LINES.splice(idx>=0 ? idx : 0, 0, {id:'line-1', label:'Line 1', pallet:108, sampleSize:200, defaultFlavor:null, flavors:[...SHARED_FLAVORS]});
+    changed = true;
+  }
+  ['line-1','line-2','line-3','line-4'].forEach(id=>{
+    const line = LINES.find(l=>l.id===id);
+    if(line && line.pallet === 90){ line.pallet = 108; changed = true; }
+  });
+  if(changed) await saveLinesConfig();
+}
+
+function populateLineSelect(sel){
+  sel.innerHTML = '';
+  LINES.forEach(l=>{
+    const opt = document.createElement('option');
+    opt.value = l.id; opt.textContent = l.label;
+    sel.appendChild(opt);
+  });
+}
+
+const lineSelect = document.getElementById('lineSelect');
+const shiftLineSelect = document.getElementById('shiftLineSelect');
+const prodLineSelect = document.getElementById('prodLineSelect');
+
+function refreshAllLineSelects(preserveSelection){
+  const prevLine = lineSelect.value, prevShiftLine = shiftLineSelect.value, prevProdLine = prodLineSelect.value;
+  const prevLogFilter = document.getElementById('logLineFilter').value;
+  populateLineSelect(lineSelect);
+  populateLineSelect(shiftLineSelect);
+  populateLineSelect(prodLineSelect);
+  const logFilter = document.getElementById('logLineFilter');
+  logFilter.innerHTML = '<option value="">جميع الخطوط</option>';
+  LINES.forEach(l=>{
+    const opt = document.createElement('option');
+    opt.value = l.id; opt.textContent = l.label;
+    logFilter.appendChild(opt);
+  });
+  if(preserveSelection){
+    if(LINES.find(l=>l.id===prevLine)) lineSelect.value = prevLine;
+    if(LINES.find(l=>l.id===prevShiftLine)) shiftLineSelect.value = prevShiftLine;
+    if(LINES.find(l=>l.id===prevProdLine)) prodLineSelect.value = prevProdLine;
+    if(!prevLogFilter || LINES.find(l=>l.id===prevLogFilter)) logFilter.value = prevLogFilter;
+  }
+  syncReportLFieldVisibility();
+}
+refreshAllLineSelects(false);
+
+lineSelect.addEventListener('change', saveMeta);
+shiftLineSelect.addEventListener('change', ()=>{
+  resetFlavorRows();
+  updateShiftStats();
+});
+prodLineSelect.addEventListener('change', updateProdStats);
+
+async function saveMeta(){
+  await storageSet('current-meta-v2', JSON.stringify({ lineId: lineSelect.value }));
+  shiftLineSelect.value = lineSelect.value;
+  prodLineSelect.value = lineSelect.value;
+  resetFlavorRows();
+  updateShiftStats();
+  updateProdStats();
+  renderReportFlavorQuickRow();
+}
+async function loadMeta(){
+  const raw = await storageGet('current-meta-v2');
+  if(raw){
+    try{
+      const meta = JSON.parse(raw);
+      if(LINES.find(l=>l.id===meta.lineId)){
+        lineSelect.value = meta.lineId;
+        shiftLineSelect.value = meta.lineId;
+        prodLineSelect.value = meta.lineId;
+      }
+    }catch(e){}
+  }
+  syncReportLFieldVisibility();
+}
+
+// ---------- Settings tab: lines & flavors management ----------
+let expandLineIdOnRender = null; // one-time: auto-expand a specific line's details right after it's created
+
+function renderLinesConfig(){
+  const container = document.getElementById('linesConfigList');
+  container.innerHTML = '';
+  LINES.forEach((line, idx)=>{
+    const card = document.createElement('div');
+    card.className = 'line-card';
+
+    const headerRow = document.createElement('div');
+    headerRow.className = 'line-card-header';
+    const nameInput = document.createElement('input');
+    nameInput.type='text'; nameInput.className='cfg-name'; nameInput.value = line.label; nameInput.placeholder = 'اسم الخط';
+    const isOpen = expandLineIdOnRender === line.id;
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'line-toggle-btn';
+    toggleBtn.textContent = isOpen ? '▴' : '▾';
+    toggleBtn.title = 'عرض/إخفاء تفاصيل الخط';
+    headerRow.appendChild(nameInput);
+    headerRow.appendChild(toggleBtn);
+
+    const details = document.createElement('div');
+    details.className = 'line-card-details';
+    details.style.display = isOpen ? 'block' : 'none';
+
+    const flavorsLabel = document.createElement('label'); flavorsLabel.textContent = 'الأطعمة';
+    const flavorsChipsContainer = document.createElement('div'); flavorsChipsContainer.className = 'cfg-flavors-chips';
+    renderTagChips(flavorsChipsContainer, line.flavors, 'اسم الطعم', 'text', 1);
+
+    const row = document.createElement('div'); row.className='row2';
+    const c1 = document.createElement('div');
+    const palletLabel = document.createElement('label'); palletLabel.textContent = 'عدد كراتين/بالتة';
+    const palletInput = document.createElement('input'); palletInput.type='number'; palletInput.min='1'; palletInput.className='cfg-pallet'; palletInput.value = line.pallet;
+    c1.appendChild(palletLabel); c1.appendChild(palletInput);
+    const c2 = document.createElement('div');
+    const defLabel = document.createElement('label'); defLabel.textContent = 'الطعم الافتراضي (اختياري)';
+    const defInput = document.createElement('input'); defInput.type='text'; defInput.className='cfg-default'; defInput.value = line.defaultFlavor || '';
+    c2.appendChild(defLabel); c2.appendChild(defInput);
+    row.appendChild(c1); row.appendChild(c2);
+
+    const sampleLabel = document.createElement('label'); sampleLabel.textContent = 'حجم العينة (لحساب QDI)';
+    const sampleInput = document.createElement('input'); sampleInput.type='number'; sampleInput.min='1'; sampleInput.className='cfg-sample'; sampleInput.value = line.sampleSize || 200;
+
+    const removeBtn = document.createElement('button');
+    removeBtn.className = 'btn btn-secondary cfg-remove';
+    removeBtn.style.color = 'var(--stamp-red)';
+    removeBtn.textContent = '🗑️ حذف هذا الخط';
+    removeBtn.addEventListener('click', ()=>deleteLineWithReassignFlow(line.id, idx));
+
+    details.appendChild(flavorsLabel); details.appendChild(flavorsChipsContainer);
+    details.appendChild(row);
+    details.appendChild(sampleLabel); details.appendChild(sampleInput);
+    details.appendChild(removeBtn);
+
+    toggleBtn.addEventListener('click', ()=>{
+      const nowOpen = details.style.display !== 'none';
+      details.style.display = nowOpen ? 'none' : 'block';
+      toggleBtn.textContent = nowOpen ? '▾' : '▴';
+    });
+
+    card.appendChild(headerRow);
+    card.appendChild(details);
+    container.appendChild(card);
+  });
+  expandLineIdOnRender = null;
+}
+
+// Reads the current settings form into a candidate lines array, plus a list of
+// human-readable problems (missing name / no flavors). De-dupes flavor names
+// (fix #9). Does not mutate LINES — caller decides what to do with the result.
+function parseLinesFromForm(){
+  const cards = document.querySelectorAll('#linesConfigList > .line-card');
+  const newLines = [];
+  const problems = [];
+  cards.forEach((card, idx)=>{
+    const label = card.querySelector('.cfg-name').value.trim();
+    const pallet = Number(card.querySelector('.cfg-pallet').value.trim())||90;
+    const sampleSize = Number(card.querySelector('.cfg-sample').value.trim())||200;
+    const defaultFlavor = card.querySelector('.cfg-default').value.trim() || null;
+    const flavors = [...new Set(getTagChipValues(card.querySelector('.cfg-flavors-chips')))];
+    const nameForError = label || `الخط رقم ${idx+1}`;
+    if(!label) problems.push(`${nameForError}: الاسم فارغ`);
+    if(flavors.length===0) problems.push(`${nameForError}: لا يوجد أي طعم`);
+    if(label && flavors.length>0){
+      const existingLine = LINES[idx];
+      const lineObj = {id: existingLine ? existingLine.id : genLineId(), label, pallet, sampleSize, defaultFlavor, flavors};
+      if(existingLine && existingLine.aliases && existingLine.aliases.length>0) lineObj.aliases = existingLine.aliases;
+      newLines.push(lineObj);
+    }
+  });
+  return { newLines, problems };
+}
+
+// Fix #4: validated save — refuses to silently drop a line, names exactly what's wrong instead.
+async function trySaveLinesFromForm(){
+  const { newLines, problems } = parseLinesFromForm();
+  if(problems.length>0){ await showAlert('تعذّر حفظ الإعدادات بسبب:\n' + problems.join('\n')); return false; }
+  if(newLines.length===0){ await showAlert('يجب الإبقاء على خط واحد على الأقل'); return false; }
+  LINES = newLines;
+  await saveLinesConfig();
+  refreshAllLineSelects(true);
+  resetFlavorRows();
+  renderLinesConfig();
+  renderReportFlavorQuickRow();
+  return true;
+}
+
+// Fix #1: deleting a line that still has reports in the current log now requires
+// picking where those reports go first — an existing line, or a brand-new one.
+async function deleteLineWithReassignFlow(lineId, idx){
+  const affected = entries.filter(e=>e.lineId===lineId);
+  if(affected.length === 0){
+    if(await showConfirm('سيتم حذف هذا الخط من القائمة. هل أنت متأكد؟')){
+      LINES.splice(idx, 1);
+      renderLinesConfig();
+    }
+    return;
+  }
+  const otherLines = LINES.filter(l=>l.id!==lineId);
+  const buttons = otherLines.map(l=>({label: l.label, value: l.id, primary:false}));
+  buttons.push({label:'➕ إنشاء خط جديد لنقلهم إليه', value:'__NEW__', primary:true});
+  buttons.push({label:'إلغاء', value:null, primary:false});
+  const choice = await showModal(
+    `لهذا الخط ${affected.length} تقرير في سجل الوردية الحالي. اختر الخط الذي ستُنقل إليه هذه التقارير قبل الحذف:`,
+    buttons
+  );
+  if(!choice) return;
+  let targetLineId = choice;
+  if(choice === '__NEW__'){
+    targetLineId = genLineId();
+    LINES.push({id: targetLineId, label:'خط جديد', pallet:90, sampleSize:200, defaultFlavor:null, flavors:['طعم 1']});
+    expandLineIdOnRender = targetLineId;
+  }
+  entries.forEach(e=>{ if(e.lineId===lineId) e.lineId = targetLineId; });
+  await saveEntries();
+  LINES = LINES.filter(l=>l.id!==lineId);
+  await saveLinesConfig();
+  refreshAllLineSelects(true);
+  renderEntries();
+  updateShiftStats();
+  updateProdStats();
+  renderLinesConfig();
+  flash('copyFlashLines', `✅ تم نقل ${affected.length} تقرير وحذف الخط`);
+}
+
+document.getElementById('addLineBtn').addEventListener('click', ()=>{
+  const newId = genLineId();
+  LINES.push({id:newId, label:'خط جديد', pallet:90, sampleSize:200, defaultFlavor:null, flavors:['طعم 1']});
+  expandLineIdOnRender = newId;
+  renderLinesConfig();
+});
+document.getElementById('saveLinesBtn').addEventListener('click', async ()=>{
+  if(await trySaveLinesFromForm()) flash('copyFlashLines', '✅ تم حفظ الإعدادات');
+});
+document.getElementById('resetLinesBtn').addEventListener('click', async ()=>{
+  if(await showConfirm('سيتم استرجاع الإعدادات الافتراضية لجميع الخطوط والأطعمة. هل أنت متأكد؟')){
+    LINES = JSON.parse(JSON.stringify(DEFAULT_LINES));
+    await saveLinesConfig();
+    refreshAllLineSelects(true);
+    resetFlavorRows();
+    renderLinesConfig();
+    flash('copyFlashLines', '✅ تم استرجاع الإعدادات الافتراضية');
+  }
+});
+
+// ============================================================
+// SHIFT PERIOD (8am-8pm shift1, 8pm-8am shift2 counted on the start day)
+// ============================================================
+const WEEKDAYS_AR = ['الأحد','الإثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+function formatArDate(d){ return `${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()} | ${WEEKDAYS_AR[d.getDay()]}`; }
+
+function getShiftPeriod(date){
+  const d = new Date(date || Date.now());
+  const hour = d.getHours();
+  const baseDate = new Date(d);
+  let shiftNum;
+  if(hour >= 8 && hour < 20){
+    shiftNum = 1;
+  } else {
+    shiftNum = 2;
+    if(hour < 8) baseDate.setDate(baseDate.getDate()-1);
+  }
+  baseDate.setHours(0,0,0,0);
+  return { shiftNum, dateKey: baseDate.toDateString(), baseDate };
+}
+function periodLabel(period){
+  if(!period || !period.dateKey) return '';
+  const d = new Date(period.dateKey);
+  const shiftText = period.shiftNum===1 ? 'الوردية الأولى' : 'الوردية الثانية';
+  return `${d.getDate()}/${d.getMonth()+1} - ${shiftText}`;
+}
+function autoDateString(){ return formatArDate(new Date()); }
+
+// The shift & date fields are fully automatic: they lock to the period of the
+// FIRST frozen report already in the current log (8am–8pm = first shift, the rest
+// = second shift, counted on the day the shift started — see getShiftPeriod above),
+// not to "right now". That way they stay correct for the whole shift even if the
+// person opens the app again after the boundary hour, or is finishing up just past
+// midnight. Before any report is saved yet, they fall back to the current time.
+function getEffectiveShiftPeriod(){
+  return (entries.length>0 && entries[0].period) ? entries[0].period : getShiftPeriod();
+}
+function syncShiftAutoFields(){
+  if(shiftManuallyOverridden) return; // a manual choice always wins until the next new shift
+  const period = getEffectiveShiftPeriod();
+  document.getElementById('shiftName').value = period.shiftNum===2 ? 'الثانية' : 'الأولى';
+  document.getElementById('reportDate').value = formatArDate(new Date(period.dateKey));
+}
+// Manual override: if the person picks the shift by hand (e.g. the log is
+// still empty so auto-detection can only guess from the current clock time),
+// that choice sticks — it no longer gets silently reset back by every
+// subsequent updateShiftStats() call. Resets automatically once a new shift
+// is started (see clearShiftBtn below), so the next shift goes back to
+// auto-detecting from scratch.
+let shiftManuallyOverridden = false;
+function computeManualShiftDate(shiftValue){
+  const d = new Date();
+  if(shiftValue === 'الثانية') d.setDate(d.getDate()-1);
+  d.setHours(0,0,0,0);
+  return formatArDate(d);
+}
+document.getElementById('shiftName').addEventListener('change', function(){
+  shiftManuallyOverridden = true;
+  document.getElementById('reportDate').value = computeManualShiftDate(this.value);
+});
+// Not called here directly: `entries` isn't loaded from storage yet at this point
+// in the script — updateShiftStats() (called once loadEntries() finishes, and
+// again after every add/edit/delete) keeps these fields in sync from then on.
+
+// ============================================================
+// SHIFT MISMATCH DETECTION
+// ============================================================
+let dismissedMismatchSignature = null;
+function checkShiftMismatch(){
+  const banner = document.getElementById('mismatchBanner');
+  if(!banner) return;
+  if(entries.length===0){ banner.style.display='none'; return; }
+  const currentPeriod = getShiftPeriod();
+  const mismatched = entries.filter(e => e.period && (e.period.dateKey!==currentPeriod.dateKey || e.period.shiftNum!==currentPeriod.shiftNum));
+  if(mismatched.length===0){ banner.style.display='none'; return; }
+
+  const signature = mismatched.map(e=>e.id).sort().join(',');
+  if(signature === dismissedMismatchSignature){ banner.style.display='none'; return; }
+
+  const oldestPeriod = mismatched[0].period;
+  document.getElementById('mismatchBannerText').textContent =
+    `يوجد في السجل ${mismatched.length} تقرير من وردية سابقة (${periodLabel(oldestPeriod)})، بينما الوردية الحالية هي (${periodLabel(currentPeriod)}). هل تريد مسح التقارير القديمة والبدء من جديد؟`;
+  banner.style.display = 'block';
+}
+document.getElementById('mismatchDeleteBtn').addEventListener('click', async ()=>{
+  if(!(await showConfirm('سيتم حذف جميع تقارير الوردية السابقة نهائيًا. هل أنت متأكد؟'))) return;
+  entries = [];
+  dismissedMismatchSignature = null;
+  await saveEntries();
+  await storageSet('hourly-backup', '');
+  renderEntries();
+  updateShiftStats();
+  updateProdStats();
+  renderBackupInfo();
+  document.getElementById('mismatchBanner').style.display = 'none';
+});
+document.getElementById('mismatchDismissBtn').addEventListener('click', ()=>{
+  const currentPeriod = getShiftPeriod();
+  const mismatched = entries.filter(e => e.period && (e.period.dateKey!==currentPeriod.dateKey || e.period.shiftNum!==currentPeriod.shiftNum));
+  dismissedMismatchSignature = mismatched.map(e=>e.id).sort().join(',');
+  document.getElementById('mismatchBanner').style.display = 'none';
+});
+
+// ============================================================
+// GENERIC BANNER RENDERER (renders the same banner into one or more page slots)
+// ============================================================
+function renderBanner(containerIds, opts){
+  containerIds.forEach(id=>{
+    const container = document.getElementById(id);
+    if(!container) return;
+    container.innerHTML = '';
+    if(!opts){ return; }
+    const card = document.createElement('div');
+    card.className = 'card banner';
+    const h2 = document.createElement('h2');
+    h2.innerHTML = `<span class="small-icon">${opts.icon}</span> ${escapeHtml(opts.title)}`;
+    const textDiv = document.createElement('div');
+    textDiv.className = 'banner-text';
+    textDiv.textContent = opts.text;
+    card.appendChild(h2);
+    card.appendChild(textDiv);
+    if(opts.buttons && opts.buttons.length){
+      const row = document.createElement('div');
+      row.className = opts.buttons.length > 1 ? 'row2' : '';
+      opts.buttons.forEach(b=>{
+        const btn = document.createElement('button');
+        btn.className = 'btn ' + (b.danger ? '' : 'btn-secondary');
+        if(b.danger) btn.style.cssText = 'background:var(--frozen); color:#1B1D22;';
+        btn.textContent = b.label;
+        btn.addEventListener('click', b.onClick);
+        row.appendChild(btn);
+      });
+      card.appendChild(row);
+    }
+    container.appendChild(card);
+  });
+}
+function entryNumber(en){ return entries.indexOf(en)+1; }
+
+// ============================================================
+// DUPLICATE DETECTION (fix #10) — shown in both the report tab and the log tab
+// ============================================================
+let dismissedDuplicateSignature = null;
+function normalizeForFingerprint(text){ return text.trim().replace(/\s+/g,' '); }
+function computeFingerprint(en){
+  const lPart = isKrescoLineId(en.lineId) ? ('|L' + (en.lNumber ?? 'none')) : '';
+  return en.lineId + lPart + '|' + normalizeForFingerprint(en.text) + '|' + en.frozenCount;
+}
+
+function findDuplicateGroups(){
+  const map = {};
+  entries.forEach((en)=>{
+    const fp = computeFingerprint(en);
+    if(!map[fp]) map[fp] = [];
+    map[fp].push({ en, num: entryNumber(en) });
+  });
+  return Object.values(map).filter(g=>g.length>1);
+}
+function checkDuplicates(){
+  const slots = ['duplicateBannerReport','duplicateBannerLog'];
+  const groups = findDuplicateGroups();
+  if(groups.length===0){ renderBanner(slots, null); return; }
+
+  const allIds = [];
+  groups.forEach(g=>g.forEach(item=>allIds.push(item.en.id)));
+  const signature = allIds.sort().join(',');
+  if(signature === dismissedDuplicateSignature){ renderBanner(slots, null); return; }
+
+  const groupTexts = groups.map(g => 'تقارير رقم ' + g.map(item=>item.num).join(' و')).join('، ');
+  renderBanner(slots, {
+    icon:'🔁', title:'تقارير مكررة',
+    text: `توجد تقارير متطابقة تمامًا في السجل: ${groupTexts}. هل ترغب في مسح التكرار والإبقاء على نسخة واحدة فقط؟`,
+    buttons: [
+      { label:'🗑️ مسح التكرار', danger:true, onClick: async ()=>{
+        if(!(await showConfirm('سيتم مسح النسخ المكررة والإبقاء على نسخة واحدة فقط من كل تقرير. هل أنت متأكد؟'))) return;
+        const gs = findDuplicateGroups();
+        const idsToRemove = new Set();
+        gs.forEach(g=>{ g.slice(1).forEach(item=>idsToRemove.add(item.en.id)); });
+        entries = entries.filter(e=>!idsToRemove.has(e.id));
+        dismissedDuplicateSignature = null;
+        await saveEntries();
+        renderEntries();
+        updateShiftStats();
+        updateProdStats();
+        checkShiftMismatch();
+        checkDuplicates();
+        checkZeroFrozen();
+      }},
+      { label:'✖️ تجاهل', danger:false, onClick: ()=>{
+        const gs = findDuplicateGroups();
+        const ids = [];
+        gs.forEach(g=>g.forEach(item=>ids.push(item.en.id)));
+        dismissedDuplicateSignature = ids.sort().join(',');
+        checkDuplicates();
+    checkZeroFrozen();
+      }}
+    ]
+  });
+}
+
+// ============================================================
+// ZERO-FROZEN SAFETY CHECK — highlights and flags entries with 0 cartons
+// ============================================================
+let dismissedZeroFrozenSignature = null;
+function findZeroFrozenEntries(){
+  return entries.filter(e=>Number(e.frozenCount)===0).map(en=>({ en, num: entryNumber(en) }));
+}
+function checkZeroFrozen(){
+  const slots = ['zeroFrozenBannerReport','zeroFrozenBannerLog'];
+  const zeroList = findZeroFrozenEntries();
+  if(zeroList.length===0){ renderBanner(slots, null); return; }
+
+  const signature = zeroList.map(item=>item.en.id).sort().join(',');
+  if(signature === dismissedZeroFrozenSignature){ renderBanner(slots, null); return; }
+
+  const numbersText = zeroList.map(item=>{
+    const lSuffix = isKrescoLineId(item.en.lineId) && item.en.lNumber ? ` (L${item.en.lNumber})` : '';
+    return item.num + lSuffix;
+  }).join('، ');
+  renderBanner(slots, {
+    icon:'🔎', title:'تقارير بعدد كراتين صفر',
+    text: `التقارير رقم ${numbersText} مسجّلة بعدد كراتين فروزن = صفر. يُرجى التأكد من صحة هذا الرقم، فقد يكون سهوًا لم يُدخل بعد.`,
+    buttons: [
+      { label:'✏️ تعديل', danger:false, onClick: ()=>{
+        const list = findZeroFrozenEntries();
+        const logTab = document.querySelector('.tab[data-tab="log"]');
+        if(logTab) logTab.click();
+        // If there's exactly one flagged report, jump straight into editing it.
+        // With more than one, they're already highlighted in red in the log list
+        // above, so we just bring the user there rather than opening several
+        // edit forms at once.
+        if(list.length === 1) editingId = list[0].en.id;
+        renderEntries();
+      }},
+      { label:'✖️ تجاهل', danger:false, onClick: ()=>{
+        const list = findZeroFrozenEntries();
+        dismissedZeroFrozenSignature = list.map(item=>item.en.id).sort().join(',');
+        checkZeroFrozen();
+      }}
+    ]
+  });
+}
+
+// ============================================================
+// FLAVOR / PRODUCTION ROWS (shift tab) — fix #16: editable pallet size per row
+// ============================================================
+let flavorRowId = 0;
+function addFlavorRow(flavor, production, palletSize){
+  flavorRowId++;
+  const id = 'frow-'+flavorRowId;
+  const line = getLine(shiftLineSelect.value);
+  const div = document.createElement('div');
+  div.className = 'row3';
+  div.id = id;
+  div.style.marginBottom = '8px';
+  div.style.alignItems = 'end';
+
+  const flavorSel = document.createElement('select');
+  flavorSel.className = 'fr-flavor';
+  line.flavors.forEach(f=>{
+    const opt = document.createElement('option'); opt.value=f; opt.textContent=f;
+    if(f===flavor) opt.selected = true;
+    flavorSel.appendChild(opt);
+  });
+  if(!flavor) flavorSel.value = line.defaultFlavor || line.flavors[0];
+
+  const prodInput = document.createElement('input');
+  prodInput.type = 'number'; prodInput.min='0'; prodInput.className='fr-production'; prodInput.placeholder='Master Box';
+  prodInput.value = production || '';
+
+  const palletWrap = document.createElement('div');
+  palletWrap.style.display='flex'; palletWrap.style.gap='4px';
+  const palletInput = document.createElement('input');
+  palletInput.type='number'; palletInput.min='1'; palletInput.className='fr-pallet'; palletInput.title='عدد كراتين البالتة';
+  palletInput.value = palletSize || line.pallet;
+  const rmBtn = document.createElement('button');
+  rmBtn.className = 'rm-btn'; rmBtn.textContent = '✕'; rmBtn.type='button';
+  rmBtn.addEventListener('click', ()=>{ div.remove(); updateShiftStats(); });
+  palletWrap.appendChild(palletInput); palletWrap.appendChild(rmBtn);
+
+  div.appendChild(flavorSel); div.appendChild(prodInput); div.appendChild(palletWrap);
+  document.getElementById('flavorProdList').appendChild(div);
+
+  flavorSel.addEventListener('change', updateShiftStats);
+  prodInput.addEventListener('input', updateShiftStats);
+  palletInput.addEventListener('input', updateShiftStats);
+}
+function resetFlavorRows(){
+  document.getElementById('flavorProdList').innerHTML = '';
+  const line = getLine(shiftLineSelect.value);
+  addFlavorRow(line.defaultFlavor || line.flavors[0], '', line.pallet);
+}
+document.getElementById('addFlavorRow').addEventListener('click', ()=>addFlavorRow());
+function getFlavorRows(){
+  return Array.from(document.querySelectorAll('#flavorProdList > div')).map(row=>({
+    flavor: row.querySelector('.fr-flavor').value,
+    production: Number(row.querySelector('.fr-production').value.trim())||0,
+    pallet: Number(row.querySelector('.fr-pallet').value.trim())|| getLine(shiftLineSelect.value).pallet
+  }));
+}
+
+// ============================================================
+// GLOBAL STATE: entries
+// ============================================================
+let entries = [];
+
+async function loadEntries(){
+  const raw = await storageGet('shift-entries-v4');
+  try{ entries = raw ? JSON.parse(raw) : []; }catch(e){ entries = []; }
+  // migrate legacy entries that used a label-based `.line` instead of `.lineId`
+  let migrated = false;
+  entries.forEach(en=>{
+    if(!en.lineId && en.line){
+      const match = LINES.find(l=>l.label===en.line);
+      en.lineId = match ? match.id : LINES[0].id;
+      migrated = true;
+    }
+  });
+  if(migrated) await saveEntries();
+  renderEntries();
+}
+async function saveEntries(){
+  await storageSet('shift-entries-v4', JSON.stringify(entries));
+}
+
+// ============================================================
+// TABS
+// ============================================================
+document.getElementById('logLineFilter').addEventListener('change', renderEntries);
+document.getElementById('logSearchInput').addEventListener('input', renderEntries);
+
+function renderLogTabCountBadge(){
+  const logTab = document.querySelector('.tab[data-tab="log"]');
+  if(!logTab) return;
+  let badge = logTab.querySelector('.tab-count-badge');
+  if(!badge){
+    badge = document.createElement('span');
+    badge.className = 'tab-count-badge';
+    logTab.prepend(badge);
+  }
+  badge.textContent = entries.length;
+}
+function renderHeaderDateBadge(){
+  const el = document.getElementById('headerDateBadge');
+  if(!el) return;
+  const d = new Date();
+  el.textContent = `${d.getDate()}/${d.getMonth()+1}`;
+}
+let lastActiveTabEl = document.querySelector('.tab.active');
+document.querySelectorAll('.tab').forEach(t=>{
+  t.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+    t.classList.add('active');
+    lastActiveTabEl = t;
+    document.getElementById('view-'+t.dataset.tab).classList.add('active');
+    if(t.dataset.tab==='shift') updateShiftStats();
+    if(t.dataset.tab==='productivity') updateProdStats();
+    if(t.dataset.tab==='report'){ checkShiftMismatch(); checkDuplicates(); checkZeroFrozen(); }
+    if(t.dataset.tab==='log'){ checkDuplicates(); checkZeroFrozen(); }
+    if(t.dataset.tab==='weights'){ renderKrescoLPicker(); }
+  });
+});
+document.getElementById('settingsBtn').addEventListener('click', ()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+  document.getElementById('view-settings').classList.add('active');
+  document.querySelector('.tabs').style.display = 'none';
+  renderLinesConfig();
+  document.getElementById('showKrescoLFiltersToggle').checked = showKrescoLFilters;
+  renderQuickPresetsSettings();
+  renderKrescoLConfigList();
+  document.getElementById('krescoHeaderTitleSetting').value = KRESCO_HEADER_TITLE;
+  renderKrescoSpecSettings();
+  renderBackupInfo();
+  renderResetBackupInfo();
+});
+
+function closeSettingsView(){
+  document.querySelector('.tabs').style.display = 'flex';
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+  const targetTab = lastActiveTabEl || document.querySelector('.tab');
+  targetTab.classList.add('active');
+  document.getElementById('view-'+targetTab.dataset.tab).classList.add('active');
+  if(targetTab.dataset.tab==='report'){ checkShiftMismatch(); checkDuplicates(); checkZeroFrozen(); }
+  if(targetTab.dataset.tab==='log'){ checkDuplicates(); checkZeroFrozen(); }
+}
+
+// Compares the settings form (lines + Kresco) against what's actually saved.
+function hasUnsavedSettingsChanges(){
+  const { newLines } = parseLinesFromForm();
+  return JSON.stringify(newLines) !== JSON.stringify(LINES) || hasUnsavedKrescoSettingsChanges();
+}
+
+// New feature #2: prompts to save-or-discard when leaving Settings with unsaved
+// changes. Returns true if Settings actually closed, false if the user stayed.
+async function attemptCloseSettings(){
+  if(hasUnsavedSettingsChanges()){
+    const choice = await showModal(
+      'لديك تعديلات لم تُحفظ في الإعدادات. هل تريد حفظها قبل الخروج؟',
+      [
+        {label:'💾 حفظ ثم خروج', value:'save', primary:true},
+        {label:'تجاهل التعديلات والخروج', value:'discard', primary:false},
+        {label:'إلغاء (البقاء في الإعدادات)', value:'cancel', primary:false}
+      ]
+    );
+    if(!choice || choice === 'cancel') return false;
+    if(choice === 'save'){
+      const linesChanged = JSON.stringify(parseLinesFromForm().newLines) !== JSON.stringify(LINES);
+      if(linesChanged){
+        const linesOk = await trySaveLinesFromForm();
+        if(!linesOk) return false; // validation failed — stay in settings so the user can fix it
+      }
+      if(hasUnsavedKrescoSettingsChanges()){
+        const krescoOk = await trySaveKrescoSettingsFromForm();
+        if(!krescoOk) return false;
+      }
+    }
+    // 'discard' falls through to closing without saving
+  }
+  closeSettingsView();
+  return true;
+}
+
+document.getElementById('backFromSettingsBtn').addEventListener('click', attemptCloseSettings);
+
+// ============================================================
+// ANDROID BACK BUTTON BRIDGE
+// Called from MainActivity.kt (via webView.evaluateJavascript) when the
+// system back button/gesture is pressed. If Settings is open, we handle it
+// ourselves (closing it back to the previous tab, via the same unsaved-
+// changes check as the on-screen back button) and tell the native side we
+// consumed it (so it does NOT also exit the app). This must return a plain
+// boolean synchronously — the confirm dialog above runs independently in
+// the background, so the native side isn't left waiting on it.
+// Otherwise we return false so the native side falls back to its normal
+// behavior (exit app).
+// ============================================================
+window.handleAndroidBack = function(){
+  const settingsView = document.getElementById('view-settings');
+  if(settingsView && settingsView.classList.contains('active')){
+    attemptCloseSettings();
+    return true;
+  }
+  return false;
+};
+
+// ============================================================
+// SWIPE BETWEEN TABS (touch, mouse-drag, or pen — via Pointer Events so this
+// works uniformly on a real device AND when testing by mouse-drag in a
+// regular browser/preview, which doesn't fire real touch events)
+// Ignored while Settings is open (it isn't part of the tab cycle) and
+// ignored when the gesture starts inside a text field/button/select so it
+// never fights with normal typing, selection, or button taps.
+// RTL note: tab 1 (تقرير فروزن) sits on the right, tab 4 (Productivity) sits
+// on the left. Swiping left-to-right moves forward through the tabs (1→4);
+// swiping right-to-left moves back (4→1) — confirmed against real-device
+// behavior, which reads opposite to what the raw RTL layout would suggest.
+// ============================================================
+(function setupSwipeNavigation(){
+  const wrap = document.querySelector('.wrap');
+  const MIN_SWIPE_DISTANCE = 60;
+  let startX = 0, startY = 0, tracking = false;
+
+  // Also back off inside anything that already scrolls horizontally on its
+  // own (the weights trend chart, the compare table, the quick-pick chip
+  // rows) so dragging those scrolls them instead of switching tabs.
+  function hasHorizontalScrollAncestor(el){
+    while(el && el !== wrap){
+      if(el.scrollWidth > el.clientWidth + 2) return true;
+      el = el.parentElement;
+    }
+    return false;
+  }
+
+  wrap.addEventListener('pointerdown', (e)=>{
+    tracking = false;
+    if(document.getElementById('view-settings').classList.contains('active')) return;
+    if(e.target.closest('textarea, input, select, button, .preview, .tabs')) return;
+    if(hasHorizontalScrollAncestor(e.target)) return;
+    startX = e.clientX;
+    startY = e.clientY;
+    tracking = true;
+  });
+
+  wrap.addEventListener('pointerup', (e)=>{
+    if(!tracking) return;
+    tracking = false;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if(Math.abs(dx) < MIN_SWIPE_DISTANCE || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+
+    const tabs = Array.from(document.querySelectorAll('.tab'));
+    const currentIdx = tabs.findIndex(t=>t.classList.contains('active'));
+    if(currentIdx === -1) return;
+
+    const nextIdx = dx < 0
+      ? Math.max(currentIdx - 1, 0)                 // swiped right-to-left → back
+      : Math.min(currentIdx + 1, tabs.length - 1);  // swiped left-to-right → forward
+
+    if(nextIdx !== currentIdx) tabs[nextIdx].click();
+  });
+})();
+
+function flash(id, msg){
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  setTimeout(()=>{ el.textContent=''; }, 3500);
+}
+
+// ============================================================
+// THEMES (feature #4: 4 modern color themes, selectable from Settings; the
+// header button quick-cycles between them)
+// ============================================================
+const THEMES = [
+  { id:'theme-dark-classic', name:'داكن عصري (افتراضي)', icon:'🌙', bg:'#0f1117', panel:'#181b24', frozen:'#ff6b35', approved:'#10b981', qdi:'#38bdf8' },
+  { id:'theme-warm-cream', name:'فاتح دافئ فائق الوضوح', icon:'☀️', bg:'#f7f6f2', panel:'#ffffff', frozen:'#ea580c', approved:'#059669', qdi:'#0284c7' },
+  { id:'theme-pure-black', name:'أسود نقي تباين عالي (OLED)', icon:'🖤', bg:'#000000', panel:'#0e0e11', frozen:'#f59e0b', approved:'#22c55e', qdi:'#06b6d4' },
+  { id:'theme-titanium-violet', name:'تيتانيوم ونيلي ملكي', icon:'🔮', bg:'#13111c', panel:'#1e1a2f', frozen:'#ff5252', approved:'#10b981', qdi:'#00e5ff' }
+];
+const THEME_IDS = THEMES.map(t=>t.id);
+
+// Simple relative-luminance check to decide whether the status bar needs
+// dark icons (on a light theme background) or light icons (on a dark one).
+function isColorLight(hex){
+  const c = hex.replace('#','');
+  const r = parseInt(c.substring(0,2),16);
+  const g = parseInt(c.substring(2,4),16);
+  const b = parseInt(c.substring(4,6),16);
+  return (0.299*r + 0.587*g + 0.114*b) / 255 > 0.6;
+}
+
+function applyTheme(themeId){
+  document.body.classList.remove(...THEME_IDS);
+  const theme = THEMES.find(t=>t.id===themeId) || THEMES[0];
+  document.body.classList.add(theme.id);
+  document.getElementById('themeBtn').textContent = theme.icon;
+  renderThemePicker(theme.id);
+  // Adaptive status bar: on first load and on every live theme switch, tell
+  // the native Android side (see AndroidBridge in MainActivity.kt) to match
+  // the status bar color to whichever theme is now active. window.AndroidBridge
+  // only exists inside the real Android app, so this is a silent no-op when
+  // previewing in a regular browser.
+  if(window.AndroidBridge && window.AndroidBridge.setStatusBarColor){
+    try{ window.AndroidBridge.setStatusBarColor(theme.bg, isColorLight(theme.bg)); }catch(e){}
+  }
+}
+async function loadTheme(){
+  let stored = await storageGet('theme-pref');
+  // migrate old stored values from earlier versions of the theme system
+  if(stored === 'light') stored = 'theme-warm-cream';
+  else if(stored === 'dark') stored = 'theme-dark-classic';
+  else if(stored === 'theme-navy-gold') stored = 'theme-dark-classic';
+  else if(stored === 'theme-deep-ocean') stored = 'theme-dark-classic';
+  else if(stored === 'theme-deep-forest') stored = 'theme-dark-classic';
+  applyTheme(THEME_IDS.includes(stored) ? stored : 'theme-dark-classic');
+}
+function currentThemeId(){
+  return THEME_IDS.find(id=>document.body.classList.contains(id)) || 'theme-dark-classic';
+}
+async function setTheme(themeId){
+  applyTheme(themeId);
+  await storageSet('theme-pref', themeId);
+}
+document.getElementById('themeBtn').addEventListener('click', async ()=>{
+  const idx = THEME_IDS.indexOf(currentThemeId());
+  const nextId = THEME_IDS[(idx+1) % THEME_IDS.length];
+  await setTheme(nextId);
+});
+function renderThemePicker(selectedId){
+  const grid = document.getElementById('themeGrid');
+  if(!grid) return;
+  grid.innerHTML = '';
+  THEMES.forEach(theme=>{
+    const opt = document.createElement('div');
+    opt.className = 'theme-option' + (theme.id===selectedId ? ' selected' : '');
+    const swatch = document.createElement('div');
+    swatch.className = 'theme-swatch';
+    [theme.bg, theme.panel, theme.frozen, theme.approved, theme.qdi].forEach(color=>{
+      const s = document.createElement('span');
+      s.style.background = color;
+      swatch.appendChild(s);
+    });
+    const label = document.createElement('div');
+    label.className = 'theme-option-name';
+    label.textContent = theme.icon + ' ' + theme.name;
+    opt.appendChild(swatch);
+    opt.appendChild(label);
+    opt.addEventListener('click', ()=>setTheme(theme.id));
+    grid.appendChild(opt);
+  });
+}
+
+// ============================================================
+// REPORT TAB: quick-preset carton buttons (configurable from Settings) + live QDI preview
+// ============================================================
+let showKrescoLFilters = false; // default hidden — not needed day-to-day, built in for later
+
+async function loadShowKrescoLFilters(){
+  const raw = await storageGet('show-kresco-l-filters-v1');
+  showKrescoLFilters = raw === 'true';
+}
+async function saveShowKrescoLFilters(){
+  await storageSet('show-kresco-l-filters-v1', String(showKrescoLFilters));
+}
+document.getElementById('showKrescoLFiltersToggle').addEventListener('change', async function(){
+  showKrescoLFilters = this.checked;
+  await saveShowKrescoLFilters();
+  syncKrescoLFilterVisibility();
+});
+function syncKrescoLFilterVisibility(){
+  const shiftRow = document.getElementById('shiftLFilterRow');
+  const prodRow = document.getElementById('prodLFilterRow');
+  if(shiftRow) shiftRow.style.display = showKrescoLFilters ? 'block' : 'none';
+  if(prodRow) prodRow.style.display = showKrescoLFilters ? 'block' : 'none';
+}
+
+const DEFAULT_QUICK_PRESETS = [90, 105, 210];
+let QUICK_PRESETS = DEFAULT_QUICK_PRESETS.slice();
+
+async function loadQuickPresets(){
+  const raw = await storageGet('quick-presets-v1');
+  if(raw){
+    try{
+      const parsed = JSON.parse(raw);
+      if(Array.isArray(parsed) && parsed.every(n=>Number.isInteger(n) && n>0)) QUICK_PRESETS = parsed;
+    }catch(e){}
+  }
+}
+async function saveQuickPresets(){ await storageSet('quick-presets-v1', JSON.stringify(QUICK_PRESETS)); }
+
+function renderQuickPresetButtons(){
+  const container = document.getElementById('quickPresetButtons');
+  if(!container) return;
+  container.innerHTML = '';
+  QUICK_PRESETS.forEach(count=>{
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-secondary quick-count-btn';
+    btn.dataset.count = String(count);
+    btn.textContent = String(count);
+    btn.addEventListener('click', ()=>{ document.getElementById('frozenCount').value = btn.dataset.count; });
+    container.appendChild(btn);
+  });
+}
+document.getElementById('clearCountBtn').addEventListener('click', ()=>{ document.getElementById('frozenCount').value = ''; });
+
+function renderQuickPresetsSettings(){
+  document.getElementById('quickPreset1Setting').value = QUICK_PRESETS[0] ?? '';
+  document.getElementById('quickPreset2Setting').value = QUICK_PRESETS[1] ?? '';
+  document.getElementById('quickPreset3Setting').value = QUICK_PRESETS[2] ?? '';
+}
+document.getElementById('saveQuickPresetsBtn').addEventListener('click', async ()=>{
+  const vals = [
+    Number(document.getElementById('quickPreset1Setting').value),
+    Number(document.getElementById('quickPreset2Setting').value),
+    Number(document.getElementById('quickPreset3Setting').value)
+  ];
+  if(vals.some(n=>isNaN(n) || n<=0 || !Number.isInteger(n))){
+    await showAlert('يرجى إدخال ثلاثة أرقام صحيحة أكبر من صفر');
+    return;
+  }
+  QUICK_PRESETS = vals;
+  await saveQuickPresets();
+  renderQuickPresetButtons();
+  flash('copyFlashQuickPresets', '✅ تم حفظ القوالب');
+});
+
+// One tap builds "تم إيقاف {العدد اللي كتبته فوق} كرتونة {الطعم}" + "السبب" جاهزين،
+// فيفضل يكتب بس السبب نفسه. العدد بيتاخد من حقل "عدد الكراتين" مباشرة، فمفيش داعي
+// لكتابته مرتين. القائمة نفسها بتتغيّر مع تغيير الخط المستهدف فوق.
+function renderReportFlavorQuickRow(){
+  const row = document.getElementById('reportFlavorQuickRow');
+  if(!row) return;
+  row.innerHTML = '<span class="hint" style="margin:0;">إدراج سريع (تم إيقاف):</span>';
+  const line = getLine(lineSelect.value);
+  line.flavors.forEach(flavor=>{
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-secondary quick-count-btn';
+    btn.textContent = flavor;
+    btn.addEventListener('click', ()=>{
+      const count = document.getElementById('frozenCount').value.trim();
+      const ta = document.getElementById('reportText');
+      const snippet = `تم إيقاف ${count} كرتونة ${flavor}\nالسبب\n`;
+      const existing = ta.value;
+      const separator = existing && !existing.endsWith('\n') ? '\n' : '';
+      ta.value = existing + separator + snippet;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+    row.appendChild(btn);
+  });
+}
+
+function updateLiveQdiHint(){
+  const hint = document.getElementById('liveQdiHint');
+  const a = Number(document.getElementById('defectA').value)||0;
+  const b = Number(document.getElementById('defectB').value)||0;
+  const c = Number(document.getElementById('defectC').value)||0;
+  if(a===0 && b===0 && c===0){ hint.style.display='none'; return; }
+  const lineId = document.getElementById('lineSelect').value;
+  const sampleSize = getLine(lineId).sampleSize || 200;
+  const qdi = computeQDI({A:a,B:b,C:c}, sampleSize);
+  if(qdi===null){ hint.style.display='none'; return; }
+  hint.style.display = 'block';
+  hint.textContent = `QDI الحالي = ${qdi.toFixed(2)}`;
+}
+['defectA','defectB','defectC'].forEach(id=>{
+  document.getElementById(id).addEventListener('input', updateLiveQdiHint);
+});
+document.getElementById('lineSelect').addEventListener('change', updateLiveQdiHint);
+function syncReportLFieldVisibility(){
+  const isKresco = isKrescoLineId(document.getElementById('lineSelect').value);
+  document.getElementById('reportLFieldWrap').style.display = isKresco ? 'block' : 'none';
+  if(!isKresco) document.getElementById('reportLNumber').value = '';
+}
+document.getElementById('lineSelect').addEventListener('change', syncReportLFieldVisibility);
+
+// ============================================================
+// SAVE REPORT (fix #3: validation, fix #14: double-click prevention)
+// ============================================================
+document.getElementById('saveBtn').addEventListener('click', async ()=>{
+  const saveBtn = document.getElementById('saveBtn');
+  if(saveBtn.disabled) return;
+
+  const frozenCountRaw = document.getElementById('frozenCount').value.trim();
+  const frozenCount = Number(frozenCountRaw)||0;
+  const bodyText = document.getElementById('reportText').value.trim();
+  const defectCounts = {
+    A: Number(document.getElementById('defectA').value.trim())||0,
+    B: Number(document.getElementById('defectB').value.trim())||0,
+    C: Number(document.getElementById('defectC').value.trim())||0
+  };
+
+  if(frozenCountRaw && frozenCount < 0){ await showAlert('عدد كراتين الفروزن لا يمكن أن يكون سالبًا'); return; }
+  if(defectCounts.A<0 || defectCounts.B<0 || defectCounts.C<0){ await showAlert('عدد الأكياس المعيبة لا يمكن أن يكون سالبًا'); return; }
+  if(frozenCountRaw && !Number.isInteger(frozenCount)){ await showAlert('عدد كراتين الفروزن يجب أن يكون رقمًا صحيحًا بدون كسور'); return; }
+  if(!Number.isInteger(defectCounts.A) || !Number.isInteger(defectCounts.B) || !Number.isInteger(defectCounts.C)){ await showAlert('عدد الأكياس المعيبة يجب أن يكون رقمًا صحيحًا بدون كسور'); return; }
+  if(!bodyText){ await showAlert('يرجى إدخال نص التقرير'); return; }
+
+  saveBtn.disabled = true;
+  const originalLabel = saveBtn.textContent;
+  saveBtn.textContent = '⏳ جاري الحفظ...';
+
+  try{
+    const line = getLine(lineSelect.value);
+    const qdi = computeQDI(defectCounts, line.sampleSize || 200);
+    const lFieldVal = Number(document.getElementById('reportLNumber').value.trim())||null;
+    const lNumber = isKrescoLineId(lineSelect.value) ? (lFieldVal || extractLNumber(bodyText)) : null;
+    const text = buildEntryText(line.label, bodyText, qdi, lNumber);
+
+    // copy FIRST, before any other awaits, so the click gesture is still valid for the clipboard API
