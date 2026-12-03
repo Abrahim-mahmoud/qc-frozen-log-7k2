@@ -1107,6 +1107,8 @@ document.getElementById('krescoCompareLSelect').addEventListener('change', rende
 
   function renderSpec(){
     $('lrSpecDisplay').textContent = LR_SPEC.min + '% - ' + LR_SPEC.max + '%';
+    $('lrSpecDisplay').setAttribute('dir','ltr');
+    $('lrSpecDisplay').style.textAlign = APP_LANG === 'en' ? 'left' : 'right';
     const a = $('lrSpecMinSetting'), b = $('lrSpecMaxSetting');
     if(a) a.value = LR_SPEC.min;
     if(b) b.value = LR_SPEC.max;
@@ -1114,7 +1116,11 @@ document.getElementById('krescoCompareLSelect').addEventListener('change', rende
     if(oa) oa.value = LR_OIL_SPEC.min;
     if(ob) ob.value = LR_OIL_SPEC.max;
     const od = $('lrOilSpecDisplay');
-    if(od) od.textContent = LR_OIL_SPEC.min + ' - ' + LR_OIL_SPEC.max + ' ' + t('جرام/دقيقة','g/min');
+    if(od){
+      od.textContent = LR_OIL_SPEC.min + ' - ' + LR_OIL_SPEC.max + ' ' + t('جرام/دقيقة','g/min');
+      od.setAttribute('dir','ltr');
+      od.style.textAlign = APP_LANG === 'en' ? 'left' : 'right';
+    }
     renderDefaultsForm();
   }
 
@@ -1153,7 +1159,10 @@ document.getElementById('krescoCompareLSelect').addEventListener('change', rende
 
   function renderFlavorTitle(){
     const h = $('lrFlavorTitle');
-    if(h) h.textContent = '🥁 Parameters for Drum ' + flavorName() + ' Flavor';
+    if(!h) return;
+    h.textContent = '🥁 Parameters for Drum ' + flavorName() + ' Flavor';
+    h.setAttribute('dir','ltr');
+    h.style.textAlign = APP_LANG === 'en' ? 'left' : 'right';
   }
 
   function lineNum(){
