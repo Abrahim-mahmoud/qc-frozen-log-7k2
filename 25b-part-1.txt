@@ -271,7 +271,7 @@ input:disabled, select:disabled{opacity:.75; cursor:not-allowed; -webkit-text-fi
     <div class="tab" data-tab="shift"><span class="tab-label">تقرير نهاية الوردية</span><span class="tab-icon">📄</span></div>
     <div class="tab" data-tab="productivity"><span class="tab-label">Productivity</span><span class="tab-icon">📈</span></div>
     <div class="tab" data-tab="weights"><span class="tab-label">وزنات كريسكو</span><span class="tab-icon">⚖️</span></div>
-    <div class="tab" data-tab="line"><span class="tab-label" data-ar="تقرير الخط" data-en="Line Report">تقرير الخط</span><span class="tab-icon">🥁</span></div>
+    <div class="tab" data-tab="line"><span class="tab-label" data-ar="معايرة الدرام" data-en="Drum Calibration">معايرة الدرام</span><span class="tab-icon">🥁</span></div>
   </div>
 
   <!-- REPORT TAB -->
@@ -620,7 +620,7 @@ input:disabled, select:disabled{opacity:.75; cursor:not-allowed; -webkit-text-fi
   <!-- LINE REPORT TAB -->
   <div class="view" id="view-line">
     <div class="card">
-      <h2><span data-ar="🥁 قالب تقرير الخط" data-en="🥁 Line Report Template">🥁 قالب تقرير الخط</span></h2>
+      <h2><span data-ar="🥁 معايرة الدرام" data-en="🥁 Drum Calibration">🥁 معايرة الدرام</span></h2>
       <div class="row3">
         <div>
           <label data-ar="رقم الخط (اختياري)" data-en="Line number (optional)">رقم الخط (اختياري)</label>
@@ -765,7 +765,7 @@ input:disabled, select:disabled{opacity:.75; cursor:not-allowed; -webkit-text-fi
     <button class="btn btn-secondary" id="backFromSettingsBtn" style="margin-bottom:14px;">→ رجوع</button>
     <div class="card">
       <h2>🌐 <span data-ar="اللغة" data-en="Language">اللغة</span></h2>
-      <div class="hint" style="margin-bottom:10px;" data-ar="لغة قالب تقرير الخط (باقي التطبيق بالعربي حاليًا)." data-en="Language of the Line Report template (the rest of the app is Arabic for now).">لغة قالب تقرير الخط (باقي التطبيق بالعربي حاليًا).</div>
+      <div class="hint" style="margin-bottom:10px;" data-ar="لغة قالب معايرة الدرام (باقي التطبيق بالعربي حاليًا)." data-en="Language of the Drum Calibration template (the rest of the app is Arabic for now).">لغة قالب معايرة الدرام (باقي التطبيق بالعربي حاليًا).</div>
       <select id="langSelectSetting">
         <option value="ar">العربية</option>
         <option value="en">English</option>
@@ -834,8 +834,8 @@ input:disabled, select:disabled{opacity:.75; cursor:not-allowed; -webkit-text-fi
     </div>
 
     <div class="card">
-      <h2><span data-ar="🥁 مواصفة الطعم (تقرير الخط)" data-en="🥁 Flavor spec (Line Report)">🥁 مواصفة الطعم (تقرير الخط)</span></h2>
-      <div class="hint" style="margin-bottom:10px;" data-ar="تظهر في تاب تقرير الخط وتُستخدم لمقارنة نسبة الطعم المحسوبة." data-en="Shown in the Line Report tab and used to check the calculated flavor %.">تظهر في تاب تقرير الخط وتُستخدم لمقارنة نسبة الطعم المحسوبة.</div>
+      <h2><span data-ar="🥁 مواصفة الطعم (معايرة الدرام)" data-en="🥁 Flavor spec (Drum Calibration)">🥁 مواصفة الطعم (معايرة الدرام)</span></h2>
+      <div class="hint" style="margin-bottom:10px;" data-ar="تظهر في تاب معايرة الدرام وتُستخدم لمقارنة نسبة الطعم المحسوبة." data-en="Shown in the Drum Calibration tab and used to check the calculated flavor %.">تظهر في تاب معايرة الدرام وتُستخدم لمقارنة نسبة الطعم المحسوبة.</div>
       <div class="row2">
         <div>
           <label data-ar="من (%)" data-en="From (%)">من (%)</label>
@@ -851,8 +851,8 @@ input:disabled, select:disabled{opacity:.75; cursor:not-allowed; -webkit-text-fi
     </div>
 
     <div class="card">
-      <h2><span data-ar="🥁 مواصفة كمية الزيت (تقرير الخط)" data-en="🥁 Oil quantity spec (Line Report)">🥁 مواصفة كمية الزيت (تقرير الخط)</span></h2>
-      <div class="hint" style="margin-bottom:10px;" data-ar="تظهر في تاب تقرير الخط وتُستخدم لمقارنة كمية الزيت المدخلة (جرام/دقيقة)." data-en="Shown in the Line Report tab and used to check the oil amount entered (g/min).">تظهر في تاب تقرير الخط وتُستخدم لمقارنة كمية الزيت المدخلة (جرام/دقيقة).</div>
+      <h2><span data-ar="🥁 مواصفة كمية الزيت (معايرة الدرام)" data-en="🥁 Oil quantity spec (Drum Calibration)">🥁 مواصفة كمية الزيت (معايرة الدرام)</span></h2>
+      <div class="hint" style="margin-bottom:10px;" data-ar="تظهر في تاب معايرة الدرام وتُستخدم لمقارنة كمية الزيت المدخلة (جرام/دقيقة)." data-en="Shown in the Drum Calibration tab and used to check the oil amount entered (g/min).">تظهر في تاب معايرة الدرام وتُستخدم لمقارنة كمية الزيت المدخلة (جرام/دقيقة).</div>
       <div class="row2">
         <div>
           <label data-ar="من (جرام/دقيقة)" data-en="From (g/min)">من (جرام/دقيقة)</label>
@@ -868,8 +868,8 @@ input:disabled, select:disabled{opacity:.75; cursor:not-allowed; -webkit-text-fi
     </div>
 
     <div class="card">
-      <h2><span data-ar="🧾 القيم الافتراضية لتقرير الخط" data-en="🧾 Line Report defaults">🧾 القيم الافتراضية لتقرير الخط</span></h2>
-      <div class="hint" style="margin-bottom:10px;" data-ar="بتتعبأ لوحدها في تاب تقرير الخط وانت تعدلها في كل تقرير لو حبيت. غيّرها من هنا لو ظبطت الماكينة." data-en="Prefilled in the Line Report tab; you can still edit them for each report. Change them here when the machine setup changes.">بتتعبأ لوحدها في تاب تقرير الخط وانت تعدلها في كل تقرير لو حبيت. غيّرها من هنا لو ظبطت الماكينة.</div>
+      <h2><span data-ar="🧾 القيم الافتراضية لمعايرة الدرام" data-en="🧾 Drum Calibration defaults">🧾 القيم الافتراضية لمعايرة الدرام</span></h2>
+      <div class="hint" style="margin-bottom:10px;" data-ar="بتتعبأ لوحدها في تاب معايرة الدرام وانت تعدلها في كل تقرير لو حبيت. غيّرها من هنا لو ظبطت الماكينة." data-en="Prefilled in the Drum Calibration tab; you can still edit them for each report. Change them here when the machine setup changes.">بتتعبأ لوحدها في تاب معايرة الدرام وانت تعدلها في كل تقرير لو حبيت. غيّرها من هنا لو ظبطت الماكينة.</div>
       <div class="row2">
         <div>
           <label data-ar="سمك الشيت" data-en="Sheet thickness">سمك الشيت</label>
