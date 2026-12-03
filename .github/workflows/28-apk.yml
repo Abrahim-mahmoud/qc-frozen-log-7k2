@@ -38,11 +38,11 @@ jobs:
           set -e
           npm i -g cordova
           cordova create app com.abrahim.qclog "QC Frozen Log"
-          cat 22-part-0.txt 25a-part-1.txt 25b-part-1.txt 25c-part-1.txt 25d-part-1.txt 27-part-2.txt 29-lang.txt > index-new.html
+          cat 22-part-0.txt 25a-part-1.txt 25b-part-1.txt 25c-part-1.txt 25d-part-1.txt 27-part-2.txt 29-lang.txt 30-tabs.txt > index-new.html
           ACTUAL=$(sha256sum index-new.html | awk '{print $1}')
           echo "index-new.html sha256 = $ACTUAL size=$(wc -c < index-new.html)"
-          if [ "$ACTUAL" != "0bf9d630dbdc9be868779cc2d004f59f41fbb98d29dff0881fd2f6b7a093b4f8" ]; then
-            echo "::warning::index-new.html checksum differs from the expected 0bf9d630... build; verifying content after the build"
+          if [ "$ACTUAL" != "c9a6d4823cb5cae8767297b8f89af9b668f692a1efaeed39b4f1f64d02eef4f7" ]; then
+            echo "::warning::index-new.html checksum differs from the expected build; verifying content after the build"
           fi
           mkdir -p qcsync-plugin/www qcsync-plugin/src/android
           cp 13-plugin.xml qcsync-plugin/plugin.xml
@@ -53,13 +53,16 @@ jobs:
           cp 2-icon.png app/icon.png
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
           cd app
-          sed -i 's#</widget>#    <icon src="icon.png" />\n</widget>#' config.xml
+          sed -i 's|</widget>|    <icon src="icon.png" />\n    <preference name="StatusBarBackgroundColor" value="#1B1D22" />\n    <preference name="StatusBarStyle" value="lightcontent" />\n    <preference name="StatusBarOverlaysWebView" value="false" />\n</widget>|' config.xml
           cat config.xml
           cat > build.json <<JSON
           {"android":{"debug":{"keystore":"$HOME/.android/debug.keystore","storePassword":"android","alias":"androiddebugkey","password":"android","keystoreType":"jks"}}}
           JSON
-          cordova platform add android
+          cordova platform add android@13
+          node -e "console.log('cordova-android', require('./platforms/android/package.json').version)"
+          grep -m2 -r 'targetSdkVersion' platforms/android/app/build.gradle platforms/android/variables.gradle || true
           cordova plugin add ../qcsync-plugin
+          cordova plugin add cordova-plugin-statusbar@4.0.0
           sed -i 's#<head>#<head><script src="cordova.js"></script>#' www/index.html
           grep -c 'cordova.js' www/index.html
           cordova build android --debug --buildConfig=build.json
