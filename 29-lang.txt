@@ -326,8 +326,8 @@
   };
 
   var FTXT = {
-    title: {ar:'الأطعمة (تقرير الخط)', en:'Flavors (Line Report)'},
-    hint: {ar:'الأطعمة اللي بتظهر في تاب تقرير الخط. اكتب الاسم بالعربي وبالإنجليزي، وامسح اللي مش محتاجه.', en:'The flavors shown in the Line Report tab. Type the Arabic and English name, and delete the ones you do not need.'},
+    title: {ar:'الأطعمة (معايرة الدرام)', en:'Flavors (Drum Calibration)'},
+    hint: {ar:'الأطعمة اللي بتظهر في تاب معايرة الدرام. اكتب الاسم بالعربي وبالإنجليزي، وامسح اللي مش محتاجه.', en:'The flavors shown in the Drum Calibration tab. Type the Arabic and English name, and delete the ones you do not need.'},
     add: {ar:'+ إضافة طعم', en:'+ Add flavor'},
     save: {ar:'💾 حفظ الأطعمة', en:'💾 Save flavors'},
     del: {ar:'✕', en:'✕'},
