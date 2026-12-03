@@ -58,9 +58,7 @@ jobs:
           cat > build.json <<JSON
           {"android":{"debug":{"keystore":"$HOME/.android/debug.keystore","storePassword":"android","alias":"androiddebugkey","password":"android","keystoreType":"jks"}}}
           JSON
-          cordova platform add android@13
-          node -e "console.log('cordova-android', require('./platforms/android/package.json').version)"
-          grep -m2 -r 'targetSdkVersion' platforms/android/app/build.gradle platforms/android/variables.gradle || true
+          cordova platform add android
           cordova plugin add ../qcsync-plugin
           cordova plugin add cordova-plugin-statusbar@4.0.0
           sed -i 's#<head>#<head><script src="cordova.js"></script>#' www/index.html
