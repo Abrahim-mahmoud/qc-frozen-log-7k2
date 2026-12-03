@@ -1,3 +1,4 @@
+
 <script>
 // ============================================================
 // WHOLE-APP LANGUAGE LAYER: Arabic labels -> English when the app language is English
@@ -140,9 +141,9 @@
   "🗑️ حذف هذا الخط": "🗑️ Delete this line",
   "شطة وليمون": "Chili & Lemon",
   "جبنة": "Cheese",
-  "صلصة مكسيكي": "Mexican Sauce",
+  "صلصة مكسيكي": "Mexican Salsa",
   "كباب": "Kebab",
-  "فلفل حلو": "Sweet Pepper",
+  "فلفل حلو": "Sweet Chilli",
   "فراخ كوري": "Korean Chicken",
   "ليمون حلو": "Sweet Lemon",
   "حار نار": "Extra Hot",
@@ -270,6 +271,155 @@
     }
   }
 
+
+  // ---------- Flavors: editable list ----------
+  var FLAVOR_KEY = 'qc-flavors-v1';
+  var FLAVOR_SEED = [
+    {id:'kebab', ar:'كباب', en:'Kebab'},
+    {id:'sweetlemon', ar:'ليمون حلو', en:'Sweet Lemon'},
+    {id:'chililemon', ar:'شطة وليمون', en:'Chilli & Lemon'},
+    {id:'cheese', ar:'جبنة', en:'Cheese'},
+    {id:'mexicansauce', ar:'صلصة مكسيكي', en:'Mexican Salsa'},
+    {id:'sweetpepper', ar:'فلفل حلو', en:'Sweet Chilli'}
+  ];
+  var FLAVORS = (function(){
+    try{
+      var raw = localStorage.getItem(FLAVOR_KEY);
+      if(raw){ var a = JSON.parse(raw); if(a && a.length) return a; }
+    }catch(e){}
+    return FLAVOR_SEED.slice();
+  })();
+
+  function saveFlavors(list){
+    FLAVORS = list;
+    try{ localStorage.setItem(FLAVOR_KEY, JSON.stringify(list)); }catch(e){}
+  }
+
+  function flavorLabel(f){ return (lang === 'en') ? (f.en || f.ar) : (f.ar || f.en); }
+
+  function rebuildFlavorSelect(){
+    var sel = document.getElementById('lrFlavor');
+    if(!sel) return;
+    var prev = sel.value;
+    sel.innerHTML = '';
+    for(var i=0;i<FLAVORS.length;i++){
+      var f = FLAVORS[i];
+      var o = document.createElement('option');
+      o.value = f.id;
+      o.setAttribute('data-ar', f.ar || '');
+      o.setAttribute('data-en', f.en || '');
+      o.textContent = flavorLabel(f);
+      sel.appendChild(o);
+    }
+    var keep = false;
+    for(var j=0;j<FLAVORS.length;j++){ if(FLAVORS[j].id === prev) keep = true; }
+    if(keep) sel.value = prev;
+    try{ sel.dispatchEvent(new Event('change')); }catch(e){}
+  }
+
+  window.qcFlavorEN = function(name){
+    if(!name) return name;
+    var i;
+    for(i=0;i<FLAVORS.length;i++){ if(FLAVORS[i].ar === name || FLAVORS[i].en === name) return FLAVORS[i].en || name; }
+    for(i=0;i<FLAVOR_SEED.length;i++){ if(FLAVOR_SEED[i].ar === name) return FLAVOR_SEED[i].en; }
+    return name;
+  };
+
+  var FTXT = {
+    title: {ar:'الأطعمة (تقرير الخط)', en:'Flavors (Line Report)'},
+    hint: {ar:'الأطعمة اللي بتظهر في تاب تقرير الخط. اكتب الاسم بالعربي وبالإنجليزي، وامسح اللي مش محتاجه.', en:'The flavors shown in the Line Report tab. Type the Arabic and English name, and delete the ones you do not need.'},
+    add: {ar:'+ إضافة طعم', en:'+ Add flavor'},
+    save: {ar:'💾 حفظ الأطعمة', en:'💾 Save flavors'},
+    del: {ar:'✕', en:'✕'},
+    phAr: {ar:'الاسم بالعربي', en:'Arabic name'},
+    phEn: {ar:'الاسم بالإنجليزي', en:'English name'},
+    saved: {ar:'✅ تم حفظ الأطعمة', en:'✅ Flavors saved'},
+    needName: {ar:'اكتب اسم لكل طعم', en:'Give every flavor a name'}
+  };
+
+  function addFlavorRow(f){
+    var rows = document.getElementById('qcFlavorRows');
+    if(!rows) return;
+    var row = document.createElement('div');
+    row.className = 'qc-frow';
+    row.style.cssText = 'display:flex; gap:8px; align-items:center; margin-bottom:8px;';
+    var a = document.createElement('input');
+    a.type = 'text'; a.className = 'qc-f-ar'; a.style.flex = '1 1 0'; a.style.minWidth = '0'; a.value = (f && f.ar) || '';
+    a.placeholder = FTXT.phAr[lang === 'en' ? 'en' : 'ar'];
+    var b = document.createElement('input');
+    b.type = 'text'; b.className = 'qc-f-en'; b.style.flex = '1 1 0'; b.style.minWidth = '0'; b.value = (f && f.en) || '';
+    b.placeholder = FTXT.phEn[lang === 'en' ? 'en' : 'ar'];
+    var d = document.createElement('button');
+    d.className = 'btn btn-secondary';
+    d.textContent = '✕';
+    d.style.padding = '6px 12px';
+    d.style.flex = '0 0 auto';
+    d.style.width = 'auto';
+    d.style.minWidth = '46px';
+    d.onclick = function(){ row.parentNode.removeChild(row); };
+    row.appendChild(a); row.appendChild(b); row.appendChild(d);
+    rows.appendChild(row);
+  }
+
+  function renderFlavorTexts(){
+    var card = document.getElementById('qcFlavorCard');
+    if(!card) return;
+    var L = (lang === 'en') ? 'en' : 'ar';
+    var t = card.querySelector('.qc-ft'); if(t) t.textContent = FTXT.title[L];
+    var h = card.querySelector('.qc-fh'); if(h) h.textContent = FTXT.hint[L];
+    var add = document.getElementById('qcFlavorAdd'); if(add) add.textContent = FTXT.add[L];
+    var sv = document.getElementById('qcFlavorSave'); if(sv) sv.textContent = FTXT.save[L];
+    var rows = card.querySelectorAll('#qcFlavorRows .qc-frow');
+    for(var i=0;i<rows.length;i++){
+      var ia = rows[i].querySelector('.qc-f-ar'); if(ia) ia.placeholder = FTXT.phAr[L];
+      var ib = rows[i].querySelector('.qc-f-en'); if(ib) ib.placeholder = FTXT.phEn[L];
+    }
+  }
+
+  function renderFlavorCard(){
+    var view = document.getElementById('view-settings');
+    if(!view || document.getElementById('qcFlavorCard')) { renderFlavorTexts(); return; }
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.id = 'qcFlavorCard';
+    var h2 = document.createElement('h2');
+    var ttl = document.createElement('span'); ttl.className = 'qc-ft';
+    h2.appendChild(ttl); card.appendChild(h2);
+    var hint = document.createElement('div'); hint.className = 'hint'; hint.style.marginBottom = '10px';
+    card.appendChild(hint);
+    var rows = document.createElement('div'); rows.id = 'qcFlavorRows';
+    card.appendChild(rows);
+    var add = document.createElement('button'); add.id = 'qcFlavorAdd'; add.className = 'btn btn-secondary'; add.style.marginTop = '10px';
+    add.onclick = function(){ addFlavorRow(null); renderFlavorTexts(); };
+    card.appendChild(add);
+    var sv = document.createElement('button'); sv.id = 'qcFlavorSave'; sv.className = 'btn btn-approved'; sv.style.marginTop = '10px';
+    sv.onclick = function(){
+      var out = [];
+      var rowEls = document.querySelectorAll('#qcFlavorRows .qc-frow');
+      for(var i=0;i<rowEls.length;i++){
+        var ar = rowEls[i].querySelector('.qc-f-ar').value.trim();
+        var en = rowEls[i].querySelector('.qc-f-en').value.trim();
+        if(!ar && !en) continue;
+        out.push({id:'f' + (i+1) + '-' + Date.now().toString(36), ar: ar || en, en: en || ar});
+      }
+      if(!out.length){ return; }
+      saveFlavors(out);
+      rebuildFlavorSelect();
+      var fl = document.getElementById('qcFlavorFlash');
+      if(fl){ fl.textContent = FTXT.saved[lang === 'en' ? 'en' : 'ar']; setTimeout(function(){ fl.textContent = ''; }, 2500); }
+    };
+    card.appendChild(sv);
+    var flash = document.createElement('div'); flash.className = 'copy-flash'; flash.id = 'qcFlavorFlash';
+    card.appendChild(flash);
+
+    var first = view.querySelector('.card');
+    if(first && first.parentNode) first.parentNode.insertBefore(card, first.nextSibling);
+    else view.insertBefore(card, view.firstChild);
+
+    for(var k=0;k<FLAVORS.length;k++) addFlavorRow(FLAVORS[k]);
+    renderFlavorTexts();
+  }
+
   function apply(){
     applying = true;
     try{ document.title = (lang === 'en') ? DOC_TITLE.en : DOC_TITLE.ar; }catch(e){}
@@ -277,6 +427,8 @@
     patchLangHint();
     try{ walk(document.body); }catch(e){}
     try{ doAttrs(); }catch(e){}
+    try{ renderFlavorCard(); }catch(e){}
+    try{ rebuildFlavorSelect(); }catch(e){}
     applying = false;
   }
 
