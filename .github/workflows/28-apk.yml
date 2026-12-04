@@ -67,3 +67,4 @@ jobs:
           cp platforms/android/app/build/outputs/apk/debug/app-debug.apk ../QC-Frozen-Log.apk
           cd ..
           gh release create "apk-sync-${{ github.run_number }}" QC-Frozen-Log.apk --title "QC Frozen Log APK" --notes "Debug-signed Android APK (stable signing key)"
+# rebuild trigger: native clipboard bridge for the copy buttons
