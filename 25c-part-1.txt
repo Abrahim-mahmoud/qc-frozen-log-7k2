@@ -54,9 +54,27 @@ function escapeHtml(str){
 }
 
 // ============================================================
-// CLIPBOARD HELPER (works even when navigator.clipboard is blocked)
+// CLIPBOARD HELPER
+// The Android WebView refuses navigator.clipboard (no clipboard-write
+// permission) and usually ignores document.execCommand('copy'), which is
+// why copying silently failed in the app. So the native Android clipboard
+// through our own QCSync plugin goes first; the web APIs are only a
+// fallback for when the page runs in a normal browser.
 // ============================================================
+function nativeCopy(text){
+  return new Promise(function(resolve){
+    var done = false;
+    function fin(v){ if(!done){ done = true; resolve(v); } }
+    try{
+      if(window.QCSync && typeof window.QCSync.copy === 'function'){
+        setTimeout(function(){ fin(false); }, 1500);
+        window.QCSync.copy(text, function(r){ fin(r !== false); }, function(){ fin(false); });
+      } else { fin(false); }
+    }catch(e){ fin(false); }
+  });
+}
 async function copyText(text){
+  try{ if(await nativeCopy(text)) return true; }catch(e){}
   try{
     if(navigator.clipboard && window.isSecureContext){
       await navigator.clipboard.writeText(text);
@@ -66,6 +84,7 @@ async function copyText(text){
   try{
     const ta = document.createElement('textarea');
     ta.value = text;
+    ta.setAttribute('readonly','');
     ta.style.position = 'fixed';
     ta.style.top = '0';
     ta.style.left = '0';
@@ -73,6 +92,7 @@ async function copyText(text){
     document.body.appendChild(ta);
     ta.focus();
     ta.select();
+    ta.setSelectionRange(0, text.length);
     const ok = document.execCommand('copy');
     document.body.removeChild(ta);
     return ok;
