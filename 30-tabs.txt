@@ -1,21 +1,30 @@
 <style>
-#qcTabWrap{position:relative;display:flex;align-items:center;gap:6px;margin-bottom:16px;direction:rtl;}
-#qcTabWrap .tabs{flex:1 1 auto;min-width:0;margin-bottom:0;overflow:hidden;padding-bottom:0;touch-action:pan-y;gap:6px;}
+#qcTabWrap{position:relative;display:flex;align-items:center;gap:0;margin-bottom:16px;direction:rtl;}
+#qcTabWrap .tabs{flex:1 1 auto;min-width:0;margin-bottom:0;overflow:hidden;padding-bottom:0;touch-action:pan-y;gap:6px;transition:gap .22s ease;}
 #qcTabWrap .tab.qc-hid{display:none;}
-#qcTabWrap .tab{flex:1 1 auto;min-width:0;justify-content:center;padding:10px 6px;font-size:12px;gap:4px;}
+#qcTabWrap .tab{flex:1 1 auto;min-width:0;justify-content:center;padding:10px 6px;font-size:12px;gap:4px;transition:padding .22s ease,font-size .22s ease;}
 #qcTabWrap .tab .tab-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-#qcTabWrap.rev .tab .tab-icon,#qcTabWrap.rev .tab-count-badge{display:none;}
+#qcTabWrap .tab .tab-icon,#qcTabWrap .tab-count-badge{max-width:60px;opacity:1;overflow:hidden;transition:max-width .22s ease,opacity .16s ease,margin .22s ease;}
+#qcTabWrap.rev .tab .tab-icon,#qcTabWrap.rev .tab-count-badge{max-width:0;opacity:0;margin:0;}
 #qcTabWrap.rev .tab{padding:10px 5px;font-size:11px;}
-#qcTabWrap.rev{gap:4px;}
 #qcTabWrap.rev .tabs{gap:4px;}
-#qcTabWrap.rev #qcTabBtn{width:36px;height:36px;}
-#qcTabBtn{display:none;flex:0 0 auto;width:40px;height:40px;border-radius:999px;background:var(--panel);border:1px solid var(--frozen);flex-direction:column;align-items:center;justify-content:center;gap:3px;box-shadow:0 6px 16px rgba(0,0,0,.45);cursor:pointer;-webkit-tap-highlight-color:transparent;}
-#qcTabBtn.qc-show{display:flex;}
-#qcTabBtn span{display:block;width:14px;height:2px;border-radius:2px;background:var(--frozen);}
+#qcTabBtn{display:flex;flex:0 0 auto;width:0;height:40px;margin-inline-start:0;border-radius:999px;background:var(--panel);border:1px solid var(--frozen);flex-direction:column;align-items:center;justify-content:center;gap:3px;box-shadow:0 6px 16px rgba(0,0,0,.45);cursor:pointer;-webkit-tap-highlight-color:transparent;overflow:hidden;opacity:0;transform:translateX(12px) scale(.85);pointer-events:none;
+  transition:width .26s cubic-bezier(.2,.8,.3,1),height .26s cubic-bezier(.2,.8,.3,1),margin-inline-start .26s cubic-bezier(.2,.8,.3,1),opacity .18s ease,transform .26s cubic-bezier(.2,.8,.3,1),background .18s ease;}
+#qcTabBtn.qc-show{width:40px;margin-inline-start:6px;opacity:1;transform:none;pointer-events:auto;}
+#qcTabWrap.rev #qcTabBtn.qc-show{width:36px;height:36px;margin-inline-start:4px;}
+#qcTabBtn span{display:block;width:14px;height:2px;border-radius:2px;background:var(--frozen);transition:transform .24s cubic-bezier(.2,.8,.3,1),opacity .16s ease,background .18s ease;}
 #qcTabBtn.open,#qcTabBtn.on{background:var(--frozen);}
 #qcTabBtn.open span,#qcTabBtn.on span{background:#1B1D22;}
-#qcTabMenu{display:none;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px;margin:-6px 0 14px;box-shadow:0 12px 30px rgba(0,0,0,.45);}
-#qcTabMenu.show{display:block;}
+#qcTabBtn.open span:nth-child(1){transform:translateY(5px) rotate(45deg);}
+#qcTabBtn.open span:nth-child(2){opacity:0;transform:scaleX(.2);}
+#qcTabBtn.open span:nth-child(3){transform:translateY(-5px) rotate(-45deg);}
+#qcTabMenu{display:none;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px;margin:-6px 0 14px;box-shadow:0 12px 30px rgba(0,0,0,.45);transform-origin:top center;}
+#qcTabMenu.show{display:block;animation:qcMenuIn .26s cubic-bezier(.2,.8,.3,1);}
+#qcTabMenu.show .qc-item{animation:qcItemIn .26s cubic-bezier(.2,.8,.3,1) both;}
+#qcTabMenu.closing{animation:qcMenuOut .2s ease-in forwards;}
+@keyframes qcMenuIn{from{opacity:0;transform:translateY(-10px) scaleY(.94);}to{opacity:1;transform:none;}}
+@keyframes qcMenuOut{from{opacity:1;transform:none;}to{opacity:0;transform:translateY(-10px) scaleY(.94);}}
+@keyframes qcItemIn{from{opacity:0;transform:translateY(7px);}to{opacity:1;transform:none;}}
 #qcTabMenu .qc-head{font-size:11.5px;color:var(--muted);padding:4px 14px 8px;font-weight:700;}
 #qcTabMenu .qc-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 14px;border-radius:10px;color:var(--text);font-weight:700;font-size:14px;cursor:pointer;}
 #qcTabMenu .qc-item .qc-ico{font-size:15px;opacity:.75;}
@@ -54,10 +63,11 @@
   }
   function render(){
     menu.innerHTML='<div class="qc-head">باقي الصفحات</div>';
-    hiddenTabs().forEach(function(t){
+    hiddenTabs().forEach(function(t,i){
       var row=document.createElement('div');
       var on=t.classList.contains('active');
       row.className='qc-item'+(on?' active':'');
+      row.style.animationDelay=(i*35)+'ms';
       var lbl=t.querySelector('.tab-label');
       var ico=t.querySelector('.tab-icon');
       row.innerHTML='<span>'+(lbl?lbl.textContent:'')+'</span><span class="qc-ico">'+(on?'✓':(ico?ico.textContent:''))+'</span>';
@@ -65,26 +75,77 @@
       menu.appendChild(row);
     });
   }
-  function openMenu(){ render(); menu.classList.add('show'); btn.classList.add('open'); paintBtn(); }
-  function closeMenu(){ menu.classList.remove('show'); btn.classList.remove('open'); paintBtn(); }
+  var closeTimer=null, closeDone=null;
+  function stopClose(){
+    if(closeDone){ menu.removeEventListener('animationend',closeDone); closeDone=null; }
+    if(closeTimer){ clearTimeout(closeTimer); closeTimer=null; }
+  }
+  function openMenu(){
+    stopClose();
+    render();
+    menu.classList.remove('closing');
+    menu.classList.add('show');
+    btn.classList.add('open');
+    paintBtn();
+  }
+  function closeMenu(){
+    btn.classList.remove('open');
+    if(!menu.classList.contains('show')||closeDone){ paintBtn(); return; }
+    menu.classList.add('closing');
+    paintBtn();
+    closeDone=function(ev){
+      if(ev&&ev.target!==menu) return;
+      menu.removeEventListener('animationend',closeDone);
+      closeDone=null;
+      if(closeTimer){ clearTimeout(closeTimer); closeTimer=null; }
+      menu.classList.remove('show');
+      menu.classList.remove('closing');
+      paintBtn();
+    };
+    menu.addEventListener('animationend',closeDone);
+    closeTimer=setTimeout(function(){ if(closeDone) closeDone(); },300);
+  }
   btn.addEventListener('click',function(e){ e.stopPropagation(); if(menu.classList.contains('show')) closeMenu(); else openMenu(); });
   document.addEventListener('click',function(e){ if(!menu.contains(e.target)&&!btn.contains(e.target)) closeMenu(); });
   allTabs().forEach(function(t){ t.addEventListener('click',function(){ closeMenu(); setTimeout(paintBtn,0); }); });
 
-  // swipe right on the strip reveals the button, swipe left hides it
-  var sx=null, sy=null;
-  function down(x,y){ sx=x; sy=y; }
-  function up(x,y){
-    if(sx===null) return;
-    var dx=x-sx, dy=y-sy; sx=null;
-    if(Math.abs(dx)<30 || Math.abs(dx)<Math.abs(dy)*1.2) return;
-    if(dx>0){ revealed=true; }
-    else { revealed=false; closeMenu(); }
+  // swipe on the strip: 14px sideways is enough, fires while the finger is still down
+  // a tap on the strip's left edge also reveals the button
+  var sx=null, sy=null, swiped=false;
+  var SWIPE=14, EDGE=26;
+  function down(x,y){ sx=x; sy=y; swiped=false; }
+  function moved(x,y){
+    if(sx===null) return false;
+    var dx=x-sx, dy=y-sy;
+    if(Math.abs(dx)<SWIPE || Math.abs(dx)<Math.abs(dy)) return false;
+    swiped=true;
+    if(dx>0){ revealed=true; } else { revealed=false; closeMenu(); }
     paintBtn();
+    return true;
   }
+  function up(x,y){
+    if(sx===null) return false;
+    var wasSwiped=swiped, dx=x-sx, dy=y-sy;
+    sx=null; sy=null; swiped=false;
+    if(wasSwiped) return true;
+    if(Math.abs(dx)>=SWIPE && Math.abs(dx)>=Math.abs(dy)){
+      if(dx>0){ revealed=true; } else { revealed=false; closeMenu(); }
+      paintBtn();
+      return true;
+    }
+    if(Math.abs(dx)<SWIPE && Math.abs(dy)<SWIPE){
+      var r=tabs.getBoundingClientRect();
+      if(x-r.left<EDGE){ revealed=true; paintBtn(); return true; }
+    }
+    return false;
+  }
+  function cancel(){ sx=null; sy=null; swiped=false; }
   tabs.addEventListener('touchstart',function(e){ var t=e.touches[0]; down(t.clientX,t.clientY); },{passive:true});
-  tabs.addEventListener('touchend',function(e){ var t=e.changedTouches[0]; up(t.clientX,t.clientY); },{passive:true});
+  tabs.addEventListener('touchmove',function(e){ var t=e.touches[0]; moved(t.clientX,t.clientY); },{passive:true});
+  tabs.addEventListener('touchend',function(e){ var t=e.changedTouches[0]; if(up(t.clientX,t.clientY)) e.preventDefault(); },{passive:false});
+  tabs.addEventListener('touchcancel',cancel,{passive:true});
   tabs.addEventListener('pointerdown',function(e){ if(e.pointerType==='mouse') down(e.clientX,e.clientY); });
+  tabs.addEventListener('pointermove',function(e){ if(e.pointerType==='mouse') moved(e.clientX,e.clientY); });
   tabs.addEventListener('pointerup',function(e){ if(e.pointerType==='mouse') up(e.clientX,e.clientY); });
   window.__qcReveal=function(v){ revealed=v; paintBtn(); };
 
