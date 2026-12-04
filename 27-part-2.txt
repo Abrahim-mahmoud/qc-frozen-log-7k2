@@ -354,10 +354,21 @@ document.getElementById('krescoImportBtn').addEventListener('click', async ()=>{
 });
 
 // ---------- Message building ----------
+// The language switch lives inside the Line Report block, so it is not a
+// global. Read the shared storage key instead of touching APP_LANG directly
+// (referencing APP_LANG here threw a ReferenceError and killed the whole
+// Kresco generate+copy handler before it could copy anything).
+function appIsEnglish(){
+  try{
+    if(typeof window.APP_LANG === 'string') return window.APP_LANG === 'en';
+    return localStorage.getItem('app-language-v1') === 'en';
+  }catch(e){ return false; }
+}
+
 function buildKrescoMessage(lGroupsData, opts){
   const { includeLAvg, includeParticle, specMin, specMax, particleMachine, particleIn, particleOut, particleBagWeight } = opts;
   const lines = [];
-  const lNamesSuffix = lGroupsData.map(lg=>lg.name).join(APP_LANG === 'en' ? ', ' : '، ');
+  const lNamesSuffix = lGroupsData.map(lg=>lg.name).join(appIsEnglish() ? ', ' : '، ');
   lines.push(`${KRESCO_HEADER_TITLE} - ${lNamesSuffix}`);
   lines.push('*Average weights*');
   lines.push('');
@@ -393,7 +404,7 @@ function buildKrescoMessage(lGroupsData, opts){
   const hasOutOfSpec = lGroupsData.some(lg=>
     lg.machines.some(m=>!m.stop && m.value!==null && (m.value < specMin || m.value > specMax))
   );
-  if(hasOutOfSpec) lines.push(APP_LANG === 'en' ? '*Adjusting machines out of spec*' : '*جاري تعديل الماكينات الخارجة عن المواصفة*');
+  if(hasOutOfSpec) lines.push(appIsEnglish() ? '*Adjusting machines out of spec*' : '*جاري تعديل الماكينات الخارجة عن المواصفة*');
 
   if(includeParticle){
     lines.push('______________________');
