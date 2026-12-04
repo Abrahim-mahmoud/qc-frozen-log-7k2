@@ -43,6 +43,21 @@ public class QCSync extends CordovaPlugin {
             stopServer();
             cb.success();
             return true;
+        } else if ("copy".equals(action)) {
+            final String text = args.optString(0, "");
+            cordova.getActivity().runOnUiThread(new Runnable() {
+                public void run() {
+                    try {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                            cordova.getActivity().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("QC report", text));
+                        cb.success(true);
+                    } catch (Throwable t) {
+                        cb.error("clipboard: " + t);
+                    }
+                }
+            });
+            return true;
         } else if ("sync".equals(action)) {
             final String host = args.getString(0);
             final int port = args.getInt(1);
