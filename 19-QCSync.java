@@ -51,7 +51,7 @@ public class QCSync extends CordovaPlugin {
                         android.content.ClipboardManager cm = (android.content.ClipboardManager)
                             cordova.getActivity().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
                         cm.setPrimaryClip(android.content.ClipData.newPlainText("QC report", text));
-                        cb.success(true);
+                        cb.success();
                     } catch (Throwable t) {
                         cb.error("clipboard: " + t);
                     }
