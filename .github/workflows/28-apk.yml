@@ -41,7 +41,7 @@ jobs:
           cat 22-part-0.txt 25a-part-1.txt 25b-part-1.txt 25c-part-1.txt 25d-part-1.txt 27-part-2.txt 29-lang.txt 30-tabs.txt 31-statusbar.txt > index-new.html
           ACTUAL=$(sha256sum index-new.html | awk '{print $1}')
           echo "index-new.html sha256 = $ACTUAL size=$(wc -c < index-new.html)"
-          if [ "$ACTUAL" != "3406c66a3ef06694d2d9f84ad3f4fe328c121311bc2f14e4c6e7a1382e0ea332" ]; then
+          if [ "$ACTUAL" != "1846e2a9997c3e390d475e53eacc50f740a823e4cfa7cbd37f9f2f9474eb329c" ]; then
             echo "::warning::index-new.html checksum differs from the expected build; verifying content after the build"
           fi
           mkdir -p qcsync-plugin/www qcsync-plugin/src/android
