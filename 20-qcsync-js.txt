@@ -5,6 +5,8 @@ module.exports = {
   startServer: function(port, items, onEvent, onError){ call('startServer', [port, items], onEvent, onError); },
   push: function(items, ok, err){ call('push', [items], ok, err); },
   stopServer: function(ok, err){ call('stopServer', [], ok, err); },
+  // puts text on the Android clipboard natively (works where the WebView blocks navigator.clipboard)
+  copy: function(text, ok, err){ call('copy', [text], ok, err); },
   // sends items to host, answers with all of the host's items [{k,d}]
   sync: function(host, port, deviceId, items, ok, err){ call('sync', [host, port, deviceId, items], ok, err); }
 };
