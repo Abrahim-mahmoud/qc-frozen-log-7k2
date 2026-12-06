@@ -688,27 +688,52 @@
     if(prev && prev.style.display !== 'none') prev.textContent = buildRatesReport();
   }
 
+  function lineNumberLabel(lineId){
+    var lineObj = (LINES || []).filter(function(x){ return x.id === lineId; })[0];
+    var label = lineObj ? String(lineObj.label || '') : '';
+    var m = /(\d+)/.exec(label) || /(\d+)/.exec(String(lineId || ''));
+    return m ? ('خط ' + m[1]) : (label || lineId);
+  }
+
+  function qdiText(m){
+    var q = qdi(m);
+    if(q === null || Math.round(q) === 0) return 'zero';
+    var v = fmt2(q);
+    if(v.slice(-3) === '.00') v = v.slice(0, -3);
+    return v;
+  }
+
+  function defectsText(m){
+    var parts = [];
+    [['A', m.A], ['B', m.B], ['C', m.C]].forEach(function(pair){
+      var n = num(pair[1]);
+      if(n > 0) parts.push(pair[0] + n);
+    });
+    return parts.length ? parts.join(' ') : 'لا يوجد عيوب';
+  }
+
   function buildRatesReport(){
     var lineId = RATES.meta.line;
-    var lineObj = (LINES || []).filter(function(x){ return x.id === lineId; })[0];
-    var lineLabel = lineObj ? lineObj.label : lineId;
-    var head = '⏺️ نسب الماكينات وحساس طارد البودر والانكودر — ' + lineLabel + '\n' +
-               (RATES.meta.date ? 'التاريخ: ' + RATES.meta.date : '') +
-               (RATES.meta.shift ? ' · الشيفت: ' + RATES.meta.shift : '') + '\n';
-    var body = '';
+    var out = 'نسب الماكينات\n' +
+              '⏺️ نسب الماكينات وحساس طارد البودر الانكودر لماكينات تغليف ' + lineNumberLabel(lineId) + ' \n';
     machineList(lineId).forEach(function(no){
       var m = machineData(lineId, no);
-      var q = qdi(m), e = ejEff(m);
-      body += '\n▫️ ماكينة ' + no + '\n' +
-        'السرعة: ' + (m.speed || '—') + ' · العينة: ' + (sample(m) || '—') + ' · المدة: ' + (m.dur || '—') + ' دقيقة\n' +
-        'العيوب: ' + (hasDefects(m) ? ('A' + (m.A||0) + ' · B' + (m.B||0) + ' · C' + (m.C||0)) : 'لا يوجد') +
-        ' · QDI = ' + (q === null ? '—' : fmt2(q)) + '\n' +
-        'طارد البودر: ' + (m.ejReject || 0) + ' من ' + (m.ejTest || 0) + ' — الكفاءة ' + (e === null ? '—' : Math.round(e) + '%') + '\n' +
-        'الانكودر: ' + (m.encStop ? 'تم إيقاف وتشغيل الماكينة' : 'لم يتم إيقاف وتشغيل الماكينة') +
-        ' — ' + (m.encDefect ? 'خرجت أكياس معيبة' : 'لا أكياس معيبة') + '\n' +
-        'الطعم: ' + (m.flavor || '—') + (m.weight ? ' ' + m.weight + ' جم' : '') + '\n';
+      var e = ejEff(m);
+      out += '▫️ماكينه ' + no + '\n' +
+             ' السرعه: ' + (m.speed === '' || m.speed === undefined ? '—' : m.speed) + '\n' +
+             'حجم العينة: ' + (sample(m) || '—') + '\n' +
+             'لمده:' + (m.dur === '' || m.dur === undefined ? '' : m.dur) + ' دقيقه\n' +
+             'العيوب: ' + defectsText(m) + '\n' +
+             'QDI= ' + qdiText(m) + '\n' +
+             '◀️️ تم طرد ' + (num(m.ejReject) || 0) + ' كيس بدون بودر\n' +
+             'كفاءة الطارد: ' + (e === null ? '—' : Math.round(e) + '%') + '\n' +
+             'الطعم: ' + (m.flavor ? (m.flavor + (m.weight ? ' ' + m.weight + ' جرام' : '')) : '—') + '\n' +
+             'نسبه الانكودر\n' +
+             (m.encStop ? '🟢 تم ايقاف وتشغيل الماكينة\n' : '⚪ لم يتم ايقاف وتشغيل الماكينة\n') +
+             (m.encDefect ? '◀️تم خروج اكياس معيبه \n' : '◀️لم يتم خروج اي أكياس معيبه \n') +
+             '☐\n';
     });
-    return head + body;
+    return out;
   }
 
   async function copyRatesReport(){
