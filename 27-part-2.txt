@@ -441,8 +441,10 @@ document.getElementById('krescoGenerateBtn').addEventListener('click', async ()=
 
   const lGroupsData = collectKrescoReadings();
   if(lGroupsData.length === 0){ await showAlert('يرجى اختيار L واحدة أو أكثر أولًا'); return; }
-  const hasAnyReading = lGroupsData.some(lg=>lg.machines.some(m=>!m.stop && m.value!==null));
-  if(!hasAnyReading){ await showAlert('يرجى إدخال وزن ماكينة واحدة على الأقل، أو تحديد STOP للماكينات المتوقفة'); return; }
+  // Every machine must be resolved before a message may be generated:
+  // a weight was typed, or STOP was pressed for that machine.
+  const hasUnresolvedMachine = lGroupsData.some(lg=>lg.machines.some(m=>!m.stop && (m.value===null || m.value===undefined || m.value==='')));
+  if(hasUnresolvedMachine){ await showAlert('يرجى إدخال وزن لكل ماكينة أو تحديد STOP للماكينات المتوقفة'); return; }
 
   const includeLAvg = document.getElementById('krescoLAvgToggle').classList.contains('active');
   const includeParticle = document.getElementById('krescoParticleToggle').classList.contains('active');
