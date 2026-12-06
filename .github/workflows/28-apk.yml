@@ -37,7 +37,7 @@ jobs:
         run: |
           set -e
           npm i -g cordova
-          cordova create app com.abrahim.qclog "QC Frozen Log"
+          cordova create app com.abrahim.qclog "QC Frozen Log" --version 1.0.1
           cat 22-part-0.txt 25a-part-1.txt 25b-part-1.txt 25c-part-1.txt 25d-part-1.txt 27-part-2.txt 29-lang.txt 30-tabs.txt 31-statusbar.txt > index-new.html
           ACTUAL=$(sha256sum index-new.html | awk '{print $1}')
           echo "index-new.html sha256 = $ACTUAL size=$(wc -c < index-new.html)"
