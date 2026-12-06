@@ -1,160 +1,832 @@
-<style>
-#qcTabWrap{position:relative;display:flex;align-items:center;gap:0;margin-bottom:16px;direction:rtl;}
-#qcTabWrap .tabs{flex:1 1 auto;min-width:0;margin-bottom:0;overflow:hidden;padding-bottom:0;touch-action:pan-y;gap:6px;transition:gap .22s ease;}
-#qcTabWrap .tab.qc-hid{display:none;}
-#qcTabWrap .tab{flex:1 1 auto;min-width:0;justify-content:center;padding:10px 6px;font-size:12px;gap:4px;transition:padding .22s ease,font-size .22s ease;}
-#qcTabWrap .tab .tab-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-#qcTabWrap .tab .tab-icon,#qcTabWrap .tab-count-badge{max-width:60px;opacity:1;overflow:hidden;transition:max-width .22s ease,opacity .16s ease,margin .22s ease;}
-#qcTabWrap.rev .tab .tab-icon,#qcTabWrap.rev .tab-count-badge{max-width:0;opacity:0;margin:0;}
-#qcTabWrap.rev .tab{padding:10px 5px;font-size:11px;}
-#qcTabWrap.rev .tabs{gap:4px;}
-#qcTabBtn{display:flex;flex:0 0 auto;width:0;height:40px;margin-inline-start:0;border-radius:999px;background:var(--panel);border:1px solid var(--frozen);flex-direction:column;align-items:center;justify-content:center;gap:3px;box-shadow:0 6px 16px rgba(0,0,0,.45);cursor:pointer;-webkit-tap-highlight-color:transparent;overflow:hidden;opacity:0;transform:translateX(12px) scale(.85);pointer-events:none;
-  transition:width .26s cubic-bezier(.2,.8,.3,1),height .26s cubic-bezier(.2,.8,.3,1),margin-inline-start .26s cubic-bezier(.2,.8,.3,1),opacity .18s ease,transform .26s cubic-bezier(.2,.8,.3,1),background .18s ease;}
-#qcTabBtn.qc-show{width:40px;margin-inline-start:6px;opacity:1;transform:none;pointer-events:auto;}
-#qcTabWrap.rev #qcTabBtn.qc-show{width:36px;height:36px;margin-inline-start:4px;}
-#qcTabBtn span{display:block;width:14px;height:2px;border-radius:2px;background:var(--frozen);transition:transform .24s cubic-bezier(.2,.8,.3,1),opacity .16s ease,background .18s ease;}
-#qcTabBtn.open,#qcTabBtn.on{background:var(--frozen);}
-#qcTabBtn.open span,#qcTabBtn.on span{background:#1B1D22;}
-#qcTabBtn.open span:nth-child(1){transform:translateY(5px) rotate(45deg);}
-#qcTabBtn.open span:nth-child(2){opacity:0;transform:scaleX(.2);}
-#qcTabBtn.open span:nth-child(3){transform:translateY(-5px) rotate(-45deg);}
-#qcTabMenu{display:none;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px;margin:-6px 0 14px;box-shadow:0 12px 30px rgba(0,0,0,.45);transform-origin:top center;}
-#qcTabMenu.show{display:block;animation:qcMenuIn .26s cubic-bezier(.2,.8,.3,1);}
-#qcTabMenu.show .qc-item{animation:qcItemIn .26s cubic-bezier(.2,.8,.3,1) both;}
-#qcTabMenu.closing{animation:qcMenuOut .2s ease-in forwards;}
-@keyframes qcMenuIn{from{opacity:0;transform:translateY(-10px) scaleY(.94);}to{opacity:1;transform:none;}}
-@keyframes qcMenuOut{from{opacity:1;transform:none;}to{opacity:0;transform:translateY(-10px) scaleY(.94);}}
-@keyframes qcItemIn{from{opacity:0;transform:translateY(7px);}to{opacity:1;transform:none;}}
-#qcTabMenu .qc-head{font-size:11.5px;color:var(--muted);padding:4px 14px 8px;font-weight:700;}
-#qcTabMenu .qc-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 14px;border-radius:10px;color:var(--text);font-weight:700;font-size:14px;cursor:pointer;}
-#qcTabMenu .qc-item .qc-ico{font-size:15px;opacity:.75;}
-#qcTabMenu .qc-item.active{background:var(--frozen);color:#1B1D22;}
-#qcTabMenu .qc-item.active .qc-ico{opacity:1;}
-</style>
-<script>
+/* =====================================================================
+   FLOORS + MACHINE RATES SHEET  (v1)
+   Appended after all existing parts, so every app global already exists.
+   Adds: floor bar, floor-aware tab strip, "نسب الماكينات" sheet,
+         settings for machines + floor map, smooth view transitions.
+   Existing storage keys are untouched; new data uses new keys only.
+   ===================================================================== */
 (function(){
-  var tabs=document.querySelector('.tabs');
-  if(!tabs) return;
-  var wrap=document.createElement('div');
-  wrap.id='qcTabWrap';
-  tabs.parentNode.insertBefore(wrap,tabs);
-  wrap.appendChild(tabs);
-  var btn=document.createElement('div');
-  btn.id='qcTabBtn';
-  btn.setAttribute('role','button');
-  btn.setAttribute('aria-label','باقي الصفحات');
-  btn.innerHTML='<span></span><span></span><span></span>';
-  wrap.appendChild(btn);
-  var menu=document.createElement('div');
-  menu.id='qcTabMenu';
-  wrap.parentNode.insertBefore(menu,wrap.nextSibling);
+  'use strict';
 
-  function allTabs(){ return Array.prototype.slice.call(document.querySelectorAll('.tab')); }
-  var SHOWN=3;
-  allTabs().forEach(function(t,i){ if(i>=SHOWN) t.classList.add('qc-hid'); });
-  function hiddenTabs(){ return allTabs().filter(function(t){ return t.classList.contains('qc-hid'); }); }
-  function hiddenActive(){ return hiddenTabs().some(function(t){ return t.classList.contains('active'); }); }
-  var revealed=false;
-  function paintBtn(){
-    var on=hiddenActive();
-    btn.classList.toggle('qc-show', revealed||on);
-    wrap.classList.toggle('rev', revealed||on);
-    btn.classList.toggle('on', on && !menu.classList.contains('show'));
+  var FLOOR_KEY   = 'floor-v1';
+  var FMAP_KEY    = 'floor-map-v1';
+  var MACH_KEY    = 'machines-v1';
+  var RATES_KEY   = 'machine-rates-v1';
+
+  var FLOORS = [
+    { id:'ground', label:'الدور الأرضي · نودلز', icon:'🏭', defTab:'report' },
+    { id:'third',  label:'الدور التالت · كريسكو', icon:'⚖️', defTab:'weights' }
+  ];
+
+  // tab -> floor it belongs to ('both' = always visible)
+  var TAB_FLOOR = {
+    report:'ground', log:'ground', shift:'ground', productivity:'ground', rates:'ground',
+    weights:'third', line:'third'
+  };
+
+  var DEFAULT_FMAP = {
+    'line-1':'ground', 'line-2':'ground', 'line-3':'ground', 'line-4':'ground',
+    'kresco-ground':'ground', 'kresco-new':'third', 'kresco-third':'third', 'snacks-third':'third'
+  };
+
+  var DEFAULT_MACHINES = {
+    'line-1':[1,2,3,4], 'line-2':[5,6,7,8], 'line-3':[9,10,11,12], 'line-4':[13,14,15,16]
+  };
+
+  var FLOOR = 'ground';
+  var FMAP = JSON.parse(JSON.stringify(DEFAULT_FMAP));
+  var MACHINES = JSON.parse(JSON.stringify(DEFAULT_MACHINES));
+  var RATES = { meta:{ line:'line-1', date:'', shift:'' }, byLine:{} };
+
+  var NOODLE_LINES = ['line-1','line-2','line-3','line-4'];
+
+  function $(id){ return document.getElementById(id); }
+  function el(tag, cls, txt){
+    var n = document.createElement(tag);
+    if(cls) n.className = cls;
+    if(txt !== undefined && txt !== null) n.textContent = txt;
+    return n;
   }
-  function render(){
-    menu.innerHTML='<div class="qc-head">باقي الصفحات</div>';
-    hiddenTabs().forEach(function(t,i){
-      var row=document.createElement('div');
-      var on=t.classList.contains('active');
-      row.className='qc-item'+(on?' active':'');
-      row.style.animationDelay=(i*35)+'ms';
-      var lbl=t.querySelector('.tab-label');
-      var ico=t.querySelector('.tab-icon');
-      row.innerHTML='<span>'+(lbl?lbl.textContent:'')+'</span><span class="qc-ico">'+(on?'✓':(ico?ico.textContent:''))+'</span>';
-      row.addEventListener('click',function(){ t.click(); closeMenu(); });
+  function num(v){ var n = Number(v); return isFinite(n) ? n : 0; }
+  function fmt2(n){ return (Math.round(n*100)/100).toFixed(2); }
+
+  function floorOf(lineId){ return FMAP[lineId] || 'ground'; }
+  function linesOnFloor(f){ return (LINES || []).filter(function(l){ return floorOf(l.id) === f; }); }
+  function machineList(lineId){
+    var arr = MACHINES[lineId];
+    return (arr && arr.length) ? arr.slice().sort(function(a,b){ return a-b; }) : [];
+  }
+
+  function blankMachine(){
+    return { speed:'', dur:'2', A:'0', B:'0', C:'0', ejTest:'', ejReject:'',
+             encStop:false, encDefect:false, flavor:'', weight:'70' };
+  }
+  function ratesFor(lineId){
+    if(!RATES.byLine[lineId]) RATES.byLine[lineId] = {};
+    return RATES.byLine[lineId];
+  }
+  function machineData(lineId, no){
+    var bag = ratesFor(lineId);
+    if(!bag[no]) bag[no] = blankMachine();
+    return bag[no];
+  }
+  function sample(m){ return num(m.speed) * num(m.dur); }
+  function qdi(m){
+    var s = sample(m);
+    if(!s) return null;
+    return (num(m.A)*100 + num(m.B)*65 + num(m.C)*30) / s * 100;
+  }
+  function ejEff(m){
+    var t = num(m.ejTest), r = num(m.ejReject);
+    if(!t) return null;
+    return Math.min(100, Math.max(0, r / t * 100));
+  }
+  function encOk(m){ return !!m.encStop && !m.encDefect; }
+  function hasDefects(m){ return (num(m.A) + num(m.B) + num(m.C)) > 0; }
+
+  /* ---------------- persistence ---------------- */
+  function saveRates(){ try{ storageSet(RATES_KEY, JSON.stringify(RATES)); }catch(e){} }
+  function saveMachines(){ try{ storageSet(MACH_KEY, JSON.stringify(MACHINES)); }catch(e){} }
+  function saveFmap(){ try{ storageSet(FMAP_KEY, JSON.stringify(FMAP)); }catch(e){} }
+  function saveFloor(){ try{ storageSet(FLOOR_KEY, FLOOR); }catch(e){} }
+
+  function mergeMachines(raw){
+    if(!raw) return;
+    try{
+      var o = JSON.parse(raw);
+      Object.keys(o).forEach(function(k){
+        if(Array.isArray(o[k])){
+          var clean = o[k].map(function(n){ return parseInt(n,10); })
+                          .filter(function(n){ return n > 0 && isFinite(n); });
+          clean = clean.filter(function(n,i){ return clean.indexOf(n) === i; });
+          MACHINES[k] = clean.sort(function(a,b){ return a-b; });
+        }
+      });
+    }catch(e){}
+  }
+
+  async function loadAll(){
+    try{
+      var f = await storageGet(FLOOR_KEY);
+      if(f === 'ground' || f === 'third') FLOOR = f;
+      var fm = await storageGet(FMAP_KEY);
+      if(fm){ var o = JSON.parse(fm); Object.keys(o).forEach(function(k){ FMAP[k] = o[k]; }); }
+      var mc = await storageGet(MACH_KEY);
+      if(mc) mergeMachines(mc);
+      var rt = await storageGet(RATES_KEY);
+      if(rt){
+        var r = JSON.parse(rt);
+        if(r && r.meta) RATES.meta = Object.assign(RATES.meta, r.meta);
+        if(r && r.byLine) RATES.byLine = r.byLine;
+      }
+    }catch(e){ console.warn('rates load failed', e); }
+  }
+
+  /* ---------------- smooth view movement ---------------- */
+  var style = el('style');
+  style.textContent = [
+    '.view.active{animation:qcViewIn .26s cubic-bezier(.2,.8,.3,1);}',
+    '@keyframes qcViewIn{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:none;}}',
+    '@media (prefers-reduced-motion: reduce){.view.active{animation:none;}}',
+    '#qcFloorBar{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 14px;}',
+    '#qcFloorBar .qc-floor-btn{display:flex;align-items:center;justify-content:center;gap:6px;padding:12px 8px;border-radius:12px;border:1px solid var(--line);background:var(--panel-2);color:var(--text);font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;transition:background .18s ease,color .18s ease,border-color .18s ease,transform .12s ease;}',
+    '#qcFloorBar .qc-floor-btn:active{transform:scale(.98);}',
+    '#qcFloorBar .qc-floor-btn.active{background:var(--frozen);border-color:var(--frozen);color:#1B1D22;}',
+    '#qcTabWrap{position:relative;display:flex;align-items:center;gap:0;margin-bottom:16px;direction:rtl;}',
+    '#qcTabWrap .tabs{flex:1 1 auto;min-width:0;margin-bottom:0;overflow:hidden;padding-bottom:0;gap:6px;}',
+    '#qcTabWrap .tab{flex:1 1 auto;min-width:0;justify-content:center;padding:10px 6px;font-size:12px;gap:4px;transition:background .18s ease,color .18s ease,padding .22s ease,font-size .22s ease;}',
+    '#qcTabWrap .tab.qc-hid{display:none;}',
+    '#qcTabWrap .tab .tab-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+    '#qcTabWrap .tab .tab-icon{max-width:60px;overflow:hidden;transition:max-width .22s ease,opacity .16s ease;}',
+    '#qcTabWrap.rev .tab .tab-icon{max-width:0;opacity:0;margin:0;}',
+    '#qcTabWrap.rev .tab{padding:10px 5px;font-size:11px;}',
+    '#qcTabWrap.rev .tabs{gap:4px;}',
+    '#qcTabBtn{display:flex;flex:0 0 auto;width:0;height:38px;margin-inline-start:0;border-radius:999px;background:var(--panel);border:1px solid var(--frozen);flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:pointer;overflow:hidden;opacity:0;transform:translateX(12px) scale(.85);pointer-events:none;transition:width .26s cubic-bezier(.2,.8,.3,1),margin-inline-start .26s cubic-bezier(.2,.8,.3,1),opacity .18s ease,transform .26s cubic-bezier(.2,.8,.3,1),background .18s ease;}',
+    '#qcTabBtn.qc-show{width:38px;margin-inline-start:6px;opacity:1;transform:none;pointer-events:auto;}',
+    '#qcTabWrap.rev #qcTabBtn.qc-show{width:36px;height:36px;margin-inline-start:4px;}',
+    '#qcTabBtn span{display:block;width:14px;height:2px;border-radius:2px;background:var(--frozen);}',
+    '#qcTabBtn.open{background:var(--frozen);}',
+    '#qcTabBtn.open span{background:#1B1D22;}',
+    '#qcTabMenu{display:none;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px;margin:-6px 0 14px;box-shadow:0 12px 30px rgba(0,0,0,.45);}',
+    '#qcTabMenu.show{display:block;animation:qcMenuIn .22s ease;}',
+    '@keyframes qcMenuIn{from{opacity:0;transform:translateY(-8px);}to{opacity:1;transform:none;}}',
+    '#qcTabMenu .qc-head{font-size:11.5px;color:var(--muted);padding:4px 14px 8px;font-weight:700;}',
+    '#qcTabMenu .qc-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:10px;color:var(--text);font-weight:700;font-size:14px;cursor:pointer;}',
+    '#qcTabMenu .qc-item.active{background:var(--frozen);color:#1B1D22;}',
+    '.qc-mcard .qc-pill{font-size:10.5px;font-weight:900;border-radius:999px;padding:3px 9px;}',
+    '.qc-sub{font-size:12.5px;font-weight:900;color:var(--qdi);margin:14px 0 6px;padding-bottom:4px;border-bottom:1px dashed var(--line);}',
+    '.qc-sub:first-of-type{margin-top:10px;}',
+    '.qc-auto{background:#FFE9A8 !important;color:#1B1D22 !important;font-weight:900;-webkit-text-fill-color:#1B1D22;}',
+    '.qc-chip{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:8px;padding:9px 12px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;transition:background .16s ease,color .16s ease,border-color .16s ease;}',
+    '.qc-chip.active{background:var(--qdi);border-color:var(--qdi);color:#1B1D22;}',
+    '.qc-mini{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:11px;}',
+    '.qc-mini > div{background:var(--panel);border-radius:6px;padding:6px;text-align:center;}',
+    '.qc-mini b{display:block;font-size:13px;margin-bottom:2px;}',
+    '.qc-mach-row{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;}',
+    '.qc-mach-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;}',
+    '.qc-mach-head b{font-size:13px;}',
+    '#view-rates .qc-table{width:100%;border-collapse:collapse;font-size:11px;}',
+    '#view-rates .qc-table th,#view-rates .qc-table td{padding:6px 3px;text-align:center;border-bottom:1px solid var(--line);}',
+    '#view-rates .qc-table th{color:var(--muted);font-weight:700;font-size:10px;}',
+    '.qc-num-chip{display:inline-flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:12px;font-weight:800;margin:0 0 6px 6px;}',
+    '.qc-num-chip button{border:0;background:transparent;color:var(--stamp-red);font-size:15px;font-weight:900;cursor:pointer;padding:0 2px;font-family:inherit;}'
+  ].join('\n');
+  document.head.appendChild(style);
+
+  /* ---------------- floor bar ---------------- */
+  function buildFloorBar(){
+    if($('qcFloorBar')) return;
+    var bar = el('div'); bar.id = 'qcFloorBar';
+    FLOORS.forEach(function(f){
+      var b = el('button', 'qc-floor-btn');
+      b.type = 'button';
+      b.dataset.floor = f.id;
+      b.innerHTML = '<span>' + f.icon + '</span><span>' + f.label + '</span>';
+      b.addEventListener('click', function(){
+        if(FLOOR === f.id) return;
+        setFloor(f.id);
+      });
+      bar.appendChild(b);
+    });
+    var tabs = document.querySelector('.tabs');
+    tabs.parentNode.insertBefore(bar, tabs);
+  }
+
+  function paintFloorBar(){
+    document.querySelectorAll('#qcFloorBar .qc-floor-btn').forEach(function(b){
+      b.classList.toggle('active', b.dataset.floor === FLOOR);
+    });
+  }
+
+  /* ---------------- floor-aware tab strip ---------------- */
+  var SHOWN = 3;
+
+  function addRatesTab(){
+    if(document.querySelector('.tab[data-tab="rates"]')) return;
+    var t = el('div', 'tab');
+    t.dataset.tab = 'rates';
+    t.innerHTML = '<span class="tab-label">نسب الماكينات</span><span class="tab-icon">⚙️</span>';
+    t.addEventListener('click', function(){
+      document.querySelectorAll('.tab').forEach(function(x){ x.classList.remove('active'); });
+      document.querySelectorAll('.view').forEach(function(x){ x.classList.remove('active'); });
+      t.classList.add('active');
+      window.lastActiveTabEl = t;
+      var v = $('view-rates'); if(v) v.classList.add('active');
+      renderRates();
+    });
+    var anchor = document.querySelector('.tab[data-tab="productivity"]');
+    if(anchor && anchor.parentNode) anchor.parentNode.insertBefore(t, anchor.nextSibling);
+    else document.querySelector('.tabs').appendChild(t);
+  }
+
+  function allTabs(){ return Array.prototype.slice.call(document.querySelectorAll('.tabs .tab')); }
+
+  function tabsOfFloor(){
+    return allTabs().filter(function(t){ return (TAB_FLOOR[t.dataset.tab] || 'ground') === FLOOR; });
+  }
+
+  function applyTabVisibility(){
+    var mine = tabsOfFloor();
+    allTabs().forEach(function(t){ t.classList.remove('qc-hid'); t.style.display = ''; });
+    allTabs().forEach(function(t){
+      if(mine.indexOf(t) === -1) t.style.display = 'none';
+    });
+    mine.forEach(function(t, i){ if(i >= SHOWN) t.classList.add('qc-hid'); });
+    paintTabBtn();
+  }
+
+  function hiddenTabs(){ return tabsOfFloor().filter(function(t){ return t.classList.contains('qc-hid'); }); }
+
+  function paintTabBtn(){
+    var btn = $('qcTabBtn'); if(!btn) return;
+    var hidden = hiddenTabs();
+    var activeHidden = hidden.some(function(t){ return t.classList.contains('active'); });
+    btn.classList.toggle('qc-show', hidden.length > 0);
+    document.getElementById('qcTabWrap').classList.toggle('rev', hidden.length > 0);
+    btn.classList.toggle('open', activeHidden && !$('qcTabMenu').classList.contains('show'));
+  }
+
+  function renderTabMenu(){
+    var menu = $('qcTabMenu'); if(!menu) return;
+    menu.innerHTML = '<div class="qc-head">باقي الصفحات</div>';
+    hiddenTabs().forEach(function(t){
+      var row = el('div', 'qc-item' + (t.classList.contains('active') ? ' active' : ''));
+      var lbl = t.querySelector('.tab-label');
+      var ico = t.querySelector('.tab-icon');
+      row.innerHTML = '<span>' + (lbl ? lbl.textContent : '') + '</span><span>' +
+                      (t.classList.contains('active') ? '✓' : (ico ? ico.textContent : '')) + '</span>';
+      row.addEventListener('click', function(){ closeTabMenu(); t.click(); });
       menu.appendChild(row);
     });
   }
-  var closeTimer=null, closeDone=null;
-  function stopClose(){
-    if(closeDone){ menu.removeEventListener('animationend',closeDone); closeDone=null; }
-    if(closeTimer){ clearTimeout(closeTimer); closeTimer=null; }
+
+  function openTabMenu(){
+    renderTabMenu();
+    $('qcTabMenu').classList.add('show');
+    $('qcTabBtn').classList.add('open');
   }
-  function openMenu(){
-    stopClose();
-    render();
-    menu.classList.remove('closing');
-    menu.classList.add('show');
-    btn.classList.add('open');
-    paintBtn();
+  function closeTabMenu(){
+    var m = $('qcTabMenu'); if(!m) return;
+    m.classList.remove('show');
+    paintTabBtn();
   }
-  function closeMenu(){
-    btn.classList.remove('open');
-    if(!menu.classList.contains('show')||closeDone){ paintBtn(); return; }
-    menu.classList.add('closing');
-    paintBtn();
-    closeDone=function(ev){
-      if(ev&&ev.target!==menu) return;
-      menu.removeEventListener('animationend',closeDone);
-      closeDone=null;
-      if(closeTimer){ clearTimeout(closeTimer); closeTimer=null; }
-      menu.classList.remove('show');
-      menu.classList.remove('closing');
-      paintBtn();
+
+  function buildTabStrip(){
+    var tabs = document.querySelector('.tabs');
+    if(tabs && !$('qcTabWrap')){
+      var wrap = el('div'); wrap.id = 'qcTabWrap';
+      tabs.parentNode.insertBefore(wrap, tabs);
+      wrap.appendChild(tabs);
+      var btn = el('div'); btn.id = 'qcTabBtn';
+      btn.setAttribute('role', 'button');
+      btn.setAttribute('aria-label', 'باقي الصفحات');
+      btn.innerHTML = '<span></span><span></span><span></span>';
+      btn.addEventListener('click', function(e){
+        e.stopPropagation();
+        if($('qcTabMenu').classList.contains('show')) closeTabMenu(); else openTabMenu();
+      });
+      wrap.appendChild(btn);
+      var menu = el('div'); menu.id = 'qcTabMenu';
+      wrap.parentNode.insertBefore(menu, wrap.nextSibling);
+      document.addEventListener('click', function(e){
+        if(!menu.contains(e.target) && !btn.contains(e.target)) closeTabMenu();
+      });
+      allTabs().forEach(function(t){
+        t.addEventListener('click', function(){ closeTabMenu(); setTimeout(paintTabBtn, 0); });
+      });
+    }
+  }
+
+  /* ---------------- line selects follow the floor ---------------- */
+  function filterOneSelect(sel){
+    if(!sel) return;
+    var keep = {};
+    linesOnFloor(FLOOR).forEach(function(l){ keep[l.id] = true; });
+    var removedSelected = false;
+    Array.prototype.slice.call(sel.options).forEach(function(o){
+      if(!o.value) return;                       // keep the "all lines" entry
+      if(!keep[o.value]){
+        if(sel.value === o.value) removedSelected = true;
+        sel.removeChild(o);
+      }
+    });
+    if(removedSelected){
+      var first = Array.prototype.slice.call(sel.options).filter(function(o){ return o.value; })[0];
+      sel.value = first ? first.value : '';
+      try{ sel.dispatchEvent(new Event('change', { bubbles:true })); }catch(e){}
+    }
+  }
+
+  function filterLineSelects(){
+    ['lineSelect','shiftLineSelect','prodLineSelect','logLineFilter'].forEach(function(id){
+      filterOneSelect($(id));
+    });
+  }
+
+  function patchRefresh(){
+    if(typeof window.refreshAllLineSelects !== 'function' || window.refreshAllLineSelects.__qcPatched) return;
+    var orig = window.refreshAllLineSelects;
+    var patched = function(preserve){
+      orig(preserve);
+      try{ filterLineSelects(); }catch(e){}
     };
-    menu.addEventListener('animationend',closeDone);
-    closeTimer=setTimeout(function(){ if(closeDone) closeDone(); },300);
+    patched.__qcPatched = true;
+    window.refreshAllLineSelects = patched;
   }
-  btn.addEventListener('click',function(e){ e.stopPropagation(); if(menu.classList.contains('show')) closeMenu(); else openMenu(); });
-  document.addEventListener('click',function(e){ if(!menu.contains(e.target)&&!btn.contains(e.target)) closeMenu(); });
-  allTabs().forEach(function(t){ t.addEventListener('click',function(){ closeMenu(); setTimeout(paintBtn,0); }); });
 
-  // swipe on the strip: 14px sideways is enough, fires while the finger is still down
-  // a tap on the strip's left edge also reveals the button
-  var sx=null, sy=null, swiped=false;
-  var SWIPE=14, EDGE=26;
-  function down(x,y){ sx=x; sy=y; swiped=false; }
-  function moved(x,y){
-    if(sx===null) return false;
-    var dx=x-sx, dy=y-sy;
-    if(Math.abs(dx)<SWIPE || Math.abs(dx)<Math.abs(dy)) return false;
-    swiped=true;
-    if(dx>0){ revealed=true; } else { revealed=false; closeMenu(); }
-    paintBtn();
-    return true;
-  }
-  function up(x,y){
-    if(sx===null) return false;
-    var wasSwiped=swiped, dx=x-sx, dy=y-sy;
-    sx=null; sy=null; swiped=false;
-    if(wasSwiped) return true;
-    if(Math.abs(dx)>=SWIPE && Math.abs(dx)>=Math.abs(dy)){
-      if(dx>0){ revealed=true; } else { revealed=false; closeMenu(); }
-      paintBtn();
-      return true;
+  /* ---------------- floor switching ---------------- */
+  function setFloor(f, opts){
+    opts = opts || {};
+    FLOOR = f;
+    saveFloor();
+    paintFloorBar();
+    applyTabVisibility();
+    filterLineSelects();
+    var active = document.querySelector('.tabs .tab.active');
+    var activeOk = active && active.style.display !== 'none' && (TAB_FLOOR[active.dataset.tab] || 'ground') === FLOOR;
+    if(!activeOk){
+      var def = (FLOORS.filter(function(x){ return x.id === f; })[0] || FLOORS[0]).defTab;
+      var target = document.querySelector('.tabs .tab[data-tab="' + def + '"]');
+      if(target) target.click();
     }
-    if(Math.abs(dx)<SWIPE && Math.abs(dy)<SWIPE){
-      var r=tabs.getBoundingClientRect();
-      if(x-r.left<EDGE){ revealed=true; paintBtn(); return true; }
+    if(!opts.silent){
+      try{ window.scrollTo({ top:0, behavior:'smooth' }); }catch(e){ window.scrollTo(0,0); }
     }
-    return false;
   }
-  function cancel(){ sx=null; sy=null; swiped=false; }
-  tabs.addEventListener('touchstart',function(e){ var t=e.touches[0]; down(t.clientX,t.clientY); },{passive:true});
-  tabs.addEventListener('touchmove',function(e){ var t=e.touches[0]; moved(t.clientX,t.clientY); },{passive:true});
-  tabs.addEventListener('touchend',function(e){ var t=e.changedTouches[0]; if(up(t.clientX,t.clientY)) e.preventDefault(); },{passive:false});
-  tabs.addEventListener('touchcancel',cancel,{passive:true});
-  tabs.addEventListener('pointerdown',function(e){ if(e.pointerType==='mouse') down(e.clientX,e.clientY); });
-  tabs.addEventListener('pointermove',function(e){ if(e.pointerType==='mouse') moved(e.clientX,e.clientY); });
-  tabs.addEventListener('pointerup',function(e){ if(e.pointerType==='mouse') up(e.clientX,e.clientY); });
-  window.__qcReveal=function(v){ revealed=v; paintBtn(); };
 
-  var sync=function(){
-    var hidden=(tabs.style.display==='none');
-    wrap.style.display=hidden?'none':'flex';
-    if(hidden) closeMenu();
-  };
-  if(window.MutationObserver){ new MutationObserver(sync).observe(tabs,{attributes:true,attributeFilter:['style']}); }
-  paintBtn(); sync();
+  /* ---------------- machine rates view ---------------- */
+  var EXPANDED = {};
+
+  function buildRatesView(){
+    if($('view-rates')) return;
+    var view = el('div', 'view'); view.id = 'view-rates';
+
+    var head = el('div', 'card');
+    head.innerHTML = '<h2>⚙️ نسب الماكينات</h2>' +
+      '<div class="row3">' +
+        '<div><label>الخط</label><select id="ratesLine"></select></div>' +
+        '<div><label>التاريخ</label><input type="text" id="ratesDate" inputmode="numeric" placeholder="DD/MM/YYYY"></div>' +
+        '<div><label>الشيفت</label><input type="text" id="ratesShift" placeholder="مثال: الأولى"></div>' +
+      '</div>' +
+      '<div class="hint" id="ratesHint" style="margin:10px 0 0;"></div>';
+    view.appendChild(head);
+
+    var machines = el('div'); machines.id = 'ratesMachines';
+    view.appendChild(machines);
+
+    var sum = el('div', 'card');
+    sum.innerHTML = '<h2>📊 ملخص نسب الماكينات</h2><div id="ratesSummary"></div>';
+    view.appendChild(sum);
+
+    var rep = el('div', 'card');
+    rep.innerHTML = '<h2>📤 تقرير نسب الماكينات</h2>' +
+      '<button class="btn btn-approved" id="ratesCopyBtn">📋 حفظ ونسخ التقرير فورًا</button>' +
+      '<div class="copy-flash" id="ratesFlash"></div>' +
+      '<div class="preview" id="ratesPreview" style="display:none;"></div>';
+    view.appendChild(rep);
+
+    var wrap = document.querySelector('.wrap');
+    var target = null;
+    Array.prototype.forEach.call(wrap.children, function(c){
+      if(!target && c.classList && c.classList.contains('footnote')) target = c;
+    });
+    if(target) wrap.insertBefore(view, target); else wrap.appendChild(view);
+
+    var sel = $('ratesLine');
+    NOODLE_LINES.forEach(function(id){
+      var l = (LINES || []).filter(function(x){ return x.id === id; })[0];
+      if(!l) return;
+      var o = el('option'); o.value = id; o.textContent = l.label; sel.appendChild(o);
+    });
+    sel.value = NOODLE_LINES.indexOf(RATES.meta.line) >= 0 ? RATES.meta.line : NOODLE_LINES[0];
+    RATES.meta.line = sel.value;
+    $('ratesDate').value = RATES.meta.date || todayStr();
+    $('ratesShift').value = RATES.meta.shift || '';
+    RATES.meta.date = $('ratesDate').value;
+
+    sel.addEventListener('change', function(){
+      RATES.meta.line = sel.value; saveRates(); renderRates();
+    });
+    $('ratesDate').addEventListener('input', function(){ RATES.meta.date = this.value; saveRates(); });
+    $('ratesShift').addEventListener('input', function(){ RATES.meta.shift = this.value; saveRates(); });
+    $('ratesCopyBtn').addEventListener('click', copyRatesReport);
+  }
+
+  function todayStr(){
+    var d = new Date();
+    return d.getDate() + '/' + (d.getMonth() + 1) + '/' + d.getFullYear();
+  }
+
+  function flavorListFor(lineId){
+    var l = (LINES || []).filter(function(x){ return x.id === lineId; })[0];
+    return (l && l.flavors) ? l.flavors.slice() : [];
+  }
+
+  function pill(text, color, dark){
+    var p = el('span', 'qc-pill', text);
+    p.style.background = color;
+    p.style.color = dark ? '#1B1D22' : '#fff';
+    return p;
+  }
+
+  function encState(m){
+    if(!m.encStop) return { txt:'انكودر —', bg:'var(--line)', dark:false };
+    return m.encDefect ? { txt:'انكودر تنبيه', bg:'var(--stamp-red)', dark:false }
+                       : { txt:'انكودر سليم', bg:'var(--approved)', dark:false };
+  }
+
+  function machineCard(lineId, no){
+    var m = machineData(lineId, no);
+    var key = lineId + ':' + no;
+    var open = EXPANDED[key] !== undefined ? EXPANDED[key] : (machineList(lineId)[0] === no);
+
+    var card = el('div', 'card qc-mcard');
+
+    var h = el('h2');
+    h.style.cursor = 'pointer';
+    h.appendChild(document.createTextNode('▫️ ماكينة ' + no + ' '));
+    var q = qdi(m), e = ejEff(m), es = encState(m);
+    h.appendChild(pill('QDI ' + (q === null ? '—' : fmt2(q)), 'var(--qdi)', true));
+    h.appendChild(pill('طارد ' + (e === null ? '—' : Math.round(e) + '%'),
+      e === null ? 'var(--line)' : (e >= 100 ? 'var(--approved)' : 'var(--stamp-red)'), false));
+    h.appendChild(pill(es.txt, es.bg, es.dark));
+    var chev = el('span', null, open ? '▴' : '▾');
+    chev.style.marginInlineStart = 'auto';
+    chev.style.fontSize = '13px';
+    chev.style.color = 'var(--muted)';
+    h.appendChild(chev);
+    card.appendChild(h);
+
+    var body = el('div');
+    body.style.display = open ? '' : 'none';
+    card.appendChild(body);
+    h.addEventListener('click', function(){
+      open = !open;
+      EXPANDED[key] = open;
+      body.style.display = open ? '' : 'none';
+      chev.textContent = open ? '▴' : '▾';
+    });
+
+    var r1 = el('div', 'row3');
+    r1.appendChild(field('السرعة', 'number', m.speed, function(v){ m.speed = v; refreshMachine(card, lineId, no); }));
+    r1.appendChild(field('المدة (دقيقة)', 'number', m.dur, function(v){ m.dur = v; refreshMachine(card, lineId, no); }));
+    var smp = field('حجم العينة (تلقائي)', 'number', sample(m) || '', null, 'qc-auto');
+    smp.querySelector('input').readOnly = true;
+    smp.querySelector('input').id = 'qcSample' + no;
+    r1.appendChild(smp);
+    body.appendChild(r1);
+
+    body.appendChild(el('div', 'qc-sub', 'العيوب'));
+    var r2 = el('div', 'row3'); r2.dir = 'ltr';
+    [['A', 'A'], ['B', 'B'], ['C', 'C']].forEach(function(pair){
+      var d = el('div');
+      var lb = el('label', 'defect-label defect-' + pair[0].toLowerCase(), pair[1]);
+      lb.style.textAlign = 'center'; lb.style.fontWeight = '900';
+      d.appendChild(lb);
+      var inp = el('input'); inp.type = 'number'; inp.inputMode = 'numeric';
+      inp.value = m[pair[0]] === '' ? '0' : m[pair[0]];
+      inp.min = '0';
+      inp.addEventListener('input', function(){ m[pair[0]] = this.value; refreshMachine(card, lineId, no); });
+      d.appendChild(inp);
+      r2.appendChild(d);
+    });
+    body.appendChild(r2);
+    body.appendChild(el('div', 'hint', 'QDI = (A×100 + B×65 + C×30) ÷ حجم العينة'));
+
+    body.appendChild(el('div', 'qc-sub', 'حساس طارد البودر'));
+    var r3 = el('div', 'row3');
+    r3.appendChild(field('أكياس اختبار', 'number', m.ejTest, function(v){ m.ejTest = v; refreshMachine(card, lineId, no); }));
+    r3.appendChild(field('أكياس اترفضت', 'number', m.ejReject, function(v){ m.ejReject = v; refreshMachine(card, lineId, no); }));
+    var eff = field('كفاءة الطارد', 'text', e === null ? '' : Math.round(e) + '%', null, 'qc-auto');
+    eff.querySelector('input').readOnly = true;
+    eff.querySelector('input').id = 'qcEff' + no;
+    r3.appendChild(eff);
+    body.appendChild(r3);
+
+    body.appendChild(el('div', 'qc-sub', 'اختبار الانكودر'));
+    var chips = el('div'); chips.style.display = 'flex'; chips.style.gap = '8px'; chips.style.flexWrap = 'wrap';
+    var c1 = el('button', 'qc-chip' + (m.encStop ? ' active' : ''), 'تم إيقاف وتشغيل الماكينة');
+    c1.type = 'button';
+    c1.addEventListener('click', function(){
+      m.encStop = !m.encStop;
+      c1.classList.toggle('active', m.encStop);
+      saveRates();
+      refreshMachine(card, lineId, no);
+    });
+    var c2 = el('button', 'qc-chip' + (m.encDefect ? ' active' : ''), 'أكياس معيبة خرجت؟ ' + (m.encDefect ? 'نعم' : 'لا'));
+    c2.type = 'button';
+    c2.addEventListener('click', function(){
+      m.encDefect = !m.encDefect;
+      c2.classList.toggle('active', m.encDefect);
+      c2.textContent = 'أكياس معيبة خرجت؟ ' + (m.encDefect ? 'نعم' : 'لا');
+      saveRates();
+      refreshMachine(card, lineId, no);
+    });
+    chips.appendChild(c1); chips.appendChild(c2);
+    body.appendChild(chips);
+
+    body.appendChild(el('div', 'qc-sub', 'الطعم والوزن'));
+    var r4 = el('div', 'row2');
+    var fl = el('div');
+    fl.appendChild(el('label', null, 'الطعم'));
+    var flInp = el('input'); flInp.type = 'text';
+    flInp.setAttribute('list', 'qcFlavorList');
+    flInp.value = m.flavor || '';
+    flInp.placeholder = 'اكتب الطعم أو اختار من القائمة';
+    flInp.addEventListener('input', function(){ m.flavor = this.value; saveRates(); renderRatesSummary(); });
+    flInp.addEventListener('blur', function(){ rememberFlavor(lineId, this.value); });
+    fl.appendChild(flInp);
+    var dl = el('datalist'); dl.id = 'qcFlavorList';
+    flavorListFor(lineId).forEach(function(f){ var o = el('option'); o.value = f; dl.appendChild(o); });
+    fl.appendChild(dl);
+    r4.appendChild(fl);
+    r4.appendChild(field('الوزن', 'number', m.weight, function(v){ m.weight = v; }, null, 'جم'));
+    body.appendChild(r4);
+
+    return card;
+  }
+
+  function field(label, type, value, onInput, extraCls, suffix){
+    var d = el('div');
+    d.appendChild(el('label', null, label));
+    var inp = el('input');
+    inp.type = type;
+    if(type === 'number') inp.inputMode = 'numeric';
+    inp.value = (value === undefined || value === null) ? '' : value;
+    if(extraCls) inp.className = extraCls;
+    if(onInput){
+      inp.addEventListener('input', function(){
+        onInput(this.value);
+        saveRates();
+        renderRatesSummary();
+      });
+    }
+    if(suffix){
+      var w = el('div', 'input-with-suffix');
+      w.appendChild(inp);
+      w.appendChild(el('span', 'input-suffix', suffix));
+      d.appendChild(w);
+    } else {
+      d.appendChild(inp);
+    }
+    return d;
+  }
+
+  function refreshMachine(card, lineId, no){
+    var m = machineData(lineId, no);
+    var h = card.querySelector('h2');
+    var pills = h.querySelectorAll('.qc-pill');
+    var q = qdi(m), e = ejEff(m), es = encState(m);
+    if(pills[0]) pills[0].textContent = 'QDI ' + (q === null ? '—' : fmt2(q));
+    if(pills[1]){
+      pills[1].textContent = 'طارد ' + (e === null ? '—' : Math.round(e) + '%');
+      pills[1].style.background = e === null ? 'var(--line)' : (e >= 100 ? 'var(--approved)' : 'var(--stamp-red)');
+    }
+    if(pills[2]){
+      pills[2].textContent = es.txt;
+      pills[2].style.background = es.bg;
+    }
+    var s = $('qcSample' + no); if(s) s.value = sample(m) || '';
+    var ef = $('qcEff' + no); if(ef) ef.value = e === null ? '' : Math.round(e) + '%';
+    renderRatesSummary();
+  }
+
+  function rememberFlavor(lineId, value){
+    var v = (value || '').trim();
+    if(!v) return;
+    var l = (LINES || []).filter(function(x){ return x.id === lineId; })[0];
+    if(!l || !l.flavors) return;
+    if(l.flavors.indexOf(v) >= 0) return;
+    l.flavors.push(v);
+    try{ if(typeof saveLinesConfig === 'function') saveLinesConfig(); }catch(e){}
+    try{ if(typeof renderReportFlavorQuickRow === 'function') renderReportFlavorQuickRow(); }catch(e){}
+  }
+
+  function renderRates(){
+    var box = $('ratesMachines'); if(!box) return;
+    var lineId = RATES.meta.line;
+    box.innerHTML = '';
+    var list = machineList(lineId);
+    if(!list.length){
+      var empty = el('div', 'card');
+      empty.innerHTML = '<div class="hint" style="margin:0;">مفيش ماكينات مضافة للخط ده. ضيفها من الإعدادات ⚙️ → ماكينات خطوط النودلز.</div>';
+      box.appendChild(empty);
+    }
+    list.forEach(function(no){ box.appendChild(machineCard(lineId, no)); });
+    var hint = $('ratesHint');
+    if(hint){
+      hint.textContent = 'ماكينات الخط: ' + (list.join(' · ') || '—') +
+        ' · اضغط على أي ماكينة تتوسّع · النسب بتتحسب لوحدها';
+    }
+    renderRatesSummary();
+  }
+
+  function renderRatesSummary(){
+    var box = $('ratesSummary'); if(!box) return;
+    var lineId = RATES.meta.line;
+    var list = machineList(lineId);
+    if(!list.length){ box.innerHTML = '<div class="hint">لا توجد ماكينات.</div>'; return; }
+    var rows = '', totalSample = 0, speedSum = 0, speedCount = 0, bad = 0;
+    list.forEach(function(no){
+      var m = machineData(lineId, no);
+      var q = qdi(m), e = ejEff(m), smp = sample(m);
+      totalSample += smp;
+      if(num(m.speed) > 0){ speedSum += num(m.speed); speedCount++; }
+      if(!encOk(m) || hasDefects(m)) bad++;
+      rows += '<tr><td><b>ماكينة ' + no + '</b></td><td>' + (m.speed || '—') + '</td><td>' + (smp || '—') +
+              '</td><td>' + (q === null ? '—' : fmt2(q)) + '</td><td style="color:var(--approved);font-weight:900;">' +
+              (e === null ? '—' : Math.round(e) + '%') + '</td><td>' + (!m.encStop ? '—' : (m.encDefect ? 'تنبيه' : 'سليم')) +
+              '</td><td>' + (m.flavor || '—') + '</td></tr>';
+    });
+    var avg = speedCount ? (Math.round(speedSum / speedCount * 10) / 10) : 0;
+    box.innerHTML = '<table class="qc-table"><thead><tr><th>ماكينة</th><th>السرعة</th><th>العينة</th><th>QDI</th><th>الطارد</th><th>الانكودر</th><th>الطعم</th></tr></thead><tbody>' +
+      rows + '</tbody></table>' +
+      '<div class="hint" style="margin:10px 0 0;">' + list.length + ' ماكينات · إجمالي العينة ' + totalSample +
+      ' كيس · متوسط السرعة ' + avg + (bad ? ' · ' + bad + ' ماكينة عليها تنبيه' : ' · كل الماكينات سليمة') + '</div>';
+    var prev = $('ratesPreview');
+    if(prev && prev.style.display !== 'none') prev.textContent = buildRatesReport();
+  }
+
+  function buildRatesReport(){
+    var lineId = RATES.meta.line;
+    var lineObj = (LINES || []).filter(function(x){ return x.id === lineId; })[0];
+    var lineLabel = lineObj ? lineObj.label : lineId;
+    var head = '⏺️ نسب الماكينات وحساس طارد البودر والانكودر — ' + lineLabel + '\n' +
+               (RATES.meta.date ? 'التاريخ: ' + RATES.meta.date : '') +
+               (RATES.meta.shift ? ' · الشيفت: ' + RATES.meta.shift : '') + '\n';
+    var body = '';
+    machineList(lineId).forEach(function(no){
+      var m = machineData(lineId, no);
+      var q = qdi(m), e = ejEff(m);
+      body += '\n▫️ ماكينة ' + no + '\n' +
+        'السرعة: ' + (m.speed || '—') + ' · العينة: ' + (sample(m) || '—') + ' · المدة: ' + (m.dur || '—') + ' دقيقة\n' +
+        'العيوب: ' + (hasDefects(m) ? ('A' + (m.A||0) + ' · B' + (m.B||0) + ' · C' + (m.C||0)) : 'لا يوجد') +
+        ' · QDI = ' + (q === null ? '—' : fmt2(q)) + '\n' +
+        'طارد البودر: ' + (m.ejReject || 0) + ' من ' + (m.ejTest || 0) + ' — الكفاءة ' + (e === null ? '—' : Math.round(e) + '%') + '\n' +
+        'الانكودر: ' + (m.encStop ? 'تم إيقاف وتشغيل الماكينة' : 'لم يتم إيقاف وتشغيل الماكينة') +
+        ' — ' + (m.encDefect ? 'خرجت أكياس معيبة' : 'لا أكياس معيبة') + '\n' +
+        'الطعم: ' + (m.flavor || '—') + (m.weight ? ' ' + m.weight + ' جم' : '') + '\n';
+    });
+    return head + body;
+  }
+
+  async function copyRatesReport(){
+    var txt = buildRatesReport();
+    var prev = $('ratesPreview');
+    if(prev){ prev.style.display = 'block'; prev.textContent = txt; }
+    var ok = false;
+    try{ ok = await copyText(txt); }catch(e){ ok = false; }
+    var flash = $('ratesFlash');
+    if(flash){
+      flash.textContent = ok ? '✅ اتنسخ — الصقه في الجروب' : '⚠️ النسخ التلقائي فشل، انسخ من الصندوق تحت';
+      setTimeout(function(){ flash.textContent = ''; }, 3500);
+    }
+    saveRates();
+  }
+
+  /* ---------------- settings: machines + floor map ---------------- */
+  function buildSettingsCards(){
+    var settings = $('view-settings');
+    if(!settings || $('qcMachinesCard')) return;
+    var anchor = null;
+    var toggle = $('showKrescoLFiltersToggle');
+    if(toggle) anchor = toggle.closest('.card');
+
+    var machCard = el('div', 'card'); machCard.id = 'qcMachinesCard';
+    machCard.innerHTML = '<h2>🏭 ماكينات خطوط النودلز</h2>' +
+      '<div class="hint" style="margin-bottom:10px;">كل خط ليه ماكيناته. ضيف أو احذف ماكينة، والترقيم بيتظبط لوحده (1-16 افتراضيًا: خط 1 = 1-4، خط 2 = 5-8، خط 3 = 9-12، خط 4 = 13-16).</div>' +
+      '<div id="qcMachList"></div>';
+    var floorCard = el('div', 'card'); floorCard.id = 'qcFloorMapCard';
+    floorCard.innerHTML = '<h2>🏢 الدور لكل خط</h2>' +
+      '<div class="hint" style="margin-bottom:10px;">كل خط بيتحط في دور، والدور بيعرض بياناته وصفحاته بس. غيّر الدور من هنا لو المصنع اتغيّر.</div>' +
+      '<div id="qcFloorMapList"></div>';
+
+    if(anchor && anchor.parentNode){
+      anchor.parentNode.insertBefore(machCard, anchor);
+      anchor.parentNode.insertBefore(floorCard, anchor);
+    } else {
+      settings.appendChild(machCard);
+      settings.appendChild(floorCard);
+    }
+    renderMachSettings();
+    renderFloorMapSettings();
+  }
+
+  function renderMachSettings(){
+    var box = $('qcMachList'); if(!box) return;
+    box.innerHTML = '';
+    NOODLE_LINES.forEach(function(lineId){
+      var l = (LINES || []).filter(function(x){ return x.id === lineId; })[0];
+      if(!l) return;
+      var row = el('div', 'qc-mach-row');
+      var head = el('div', 'qc-mach-head');
+      head.appendChild(el('b', null, l.label));
+      var add = el('button', 'btn btn-secondary quick-count-btn', '+ إضافة ماكينة');
+      add.type = 'button';
+      add.style.width = 'auto';
+      add.addEventListener('click', function(){
+        var list = MACHINES[lineId] || (MACHINES[lineId] = []);
+        var next = list.length ? Math.max.apply(null, list) + 1 : 1;
+        list.push(next);
+        saveMachines();
+        renderMachSettings();
+        if(RATES.meta.line === lineId) renderRates();
+      });
+      head.appendChild(add);
+      row.appendChild(head);
+
+      var chips = el('div');
+      var list = machineList(lineId);
+      if(!list.length) chips.appendChild(el('div', 'hint', 'مفيش ماكينات — اضغط إضافة ماكينة'));
+      list.forEach(function(no){
+        var chip = el('span', 'qc-num-chip');
+        chip.appendChild(document.createTextNode('ماكينة ' + no));
+        var x = el('button', null, '×');
+        x.type = 'button';
+        x.title = 'حذف';
+        x.addEventListener('click', async function(){
+          var msg = 'حذف ماكينة ' + no + ' من ' + l.label + '؟';
+          var ok = true;
+          try{
+            if(typeof showConfirm === 'function') ok = await showConfirm(msg);
+            else ok = window.confirm(msg);
+          }catch(e){ ok = true; }
+          if(!ok) return;
+          MACHINES[lineId] = (MACHINES[lineId] || []).filter(function(n){ return n !== no; });
+          saveMachines();
+          renderMachSettings();
+          if(RATES.meta.line === lineId) renderRates();
+        });
+        chip.appendChild(x);
+        chips.appendChild(chip);
+      });
+      row.appendChild(chips);
+      box.appendChild(row);
+    });
+  }
+
+  function renderFloorMapSettings(){
+    var box = $('qcFloorMapList'); if(!box) return;
+    box.innerHTML = '';
+    (LINES || []).forEach(function(l){
+      var row = el('div', 'qc-mach-row');
+      var head = el('div', 'qc-mach-head');
+      head.appendChild(el('b', null, l.label));
+      row.appendChild(head);
+      var sel = el('select');
+      FLOORS.forEach(function(f){
+        var o = el('option'); o.value = f.id; o.textContent = f.label;
+        sel.appendChild(o);
+      });
+      sel.value = floorOf(l.id);
+      sel.addEventListener('change', function(){
+        FMAP[l.id] = sel.value;
+        saveFmap();
+        try{ if(typeof refreshAllLineSelects === 'function') refreshAllLineSelects(true); }catch(e){}
+        filterLineSelects();
+      });
+      row.appendChild(sel);
+      box.appendChild(row);
+    });
+  }
+
+  /* ---------------- flavor list: add كبدة حارة once ---------------- */
+  function ensureFlavors(){
+    var changed = false;
+    NOODLE_LINES.forEach(function(lineId){
+      var l = (LINES || []).filter(function(x){ return x.id === lineId; })[0];
+      if(!l || !l.flavors) return;
+      ['كبدة حارة'].forEach(function(f){
+        if(l.flavors.indexOf(f) < 0){ l.flavors.push(f); changed = true; }
+      });
+    });
+    if(changed){
+      try{ if(typeof saveLinesConfig === 'function') saveLinesConfig(); }catch(e){}
+      try{ if(typeof renderReportFlavorQuickRow === 'function') renderReportFlavorQuickRow(); }catch(e){}
+    }
+  }
+
+  /* ---------------- init ---------------- */
+  async function init(){
+    try{ await loadAll(); }catch(e){}
+    try{ if(typeof loadLinesConfig === 'function') await loadLinesConfig(); }catch(e){}
+    ensureFlavors();
+    addRatesTab();
+    buildFloorBar();
+    buildTabStrip();
+    buildRatesView();
+    buildSettingsCards();
+    patchRefresh();
+    paintFloorBar();
+    setFloor(FLOOR, { silent:true });
+    renderRates();
+    try{ filterLineSelects(); }catch(e){}
+  }
+
+  if(document.readyState === 'complete' || document.readyState === 'interactive'){
+    setTimeout(init, 0);
+  } else {
+    document.addEventListener('DOMContentLoaded', function(){ setTimeout(init, 0); });
+  }
+  window.addEventListener('load', function(){ setTimeout(function(){ try{ renderRates(); }catch(e){} }, 300); });
 })();
-</script>
