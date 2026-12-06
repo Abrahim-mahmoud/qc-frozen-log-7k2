@@ -694,7 +694,7 @@
 
     var machCard = el('div', 'card'); machCard.id = 'qcMachinesCard';
     machCard.innerHTML = '<h2>🏭 ماكينات خطوط النودلز</h2>' +
-      '<div class="hint" style="margin-bottom:10px;">كل خط ليه ماكيناته. ضيف أو احذف ماكينة، والترقيم بيتظبط لوحده (1-16 افتراضيًا: خط 1 = 1-4، خط 2 = 5-8، خط 3 = 9-12، خط 4 = 13-16).</div>' +
+      '<div class="hint" style="margin-bottom:10px;">كل خط ليه ماكيناته. ضيف أو احذف ماكينة، والماكينة الجديدة بتاخد الرقم اللي بعد آخر ماكينة عندك — مفيش رقم بيتكرر بين الخطوط. الافتراضي 16 ماكينة: خط 1 = 1-4، خط 2 = 5-8، خط 3 = 9-12، خط 4 = 13-16.</div>' +
       '<div id="qcMachList"></div>';
     var floorCard = el('div', 'card'); floorCard.id = 'qcFloorMapCard';
     floorCard.innerHTML = '<h2>🏢 الدور لكل خط</h2>' +
@@ -726,7 +726,9 @@
       add.style.width = 'auto';
       add.addEventListener('click', function(){
         var list = MACHINES[lineId] || (MACHINES[lineId] = []);
-        var next = list.length ? Math.max.apply(null, list) + 1 : 1;
+        var all = [];
+        Object.keys(MACHINES).forEach(function(k){ (MACHINES[k] || []).forEach(function(n){ all.push(n); }); });
+        var next = all.length ? Math.max.apply(null, all) + 1 : 1;
         list.push(next);
         saveMachines();
         renderMachSettings();
