@@ -22,7 +22,7 @@
   // tab -> floor it belongs to ('both' = always visible)
   var TAB_FLOOR = {
     report:'both', log:'both', shift:'both', productivity:'both',
-    rates:'ground', weights:'third', line:'third'
+    rates:'ground', weights:'both', line:'third'
   };
 
   var DEFAULT_FMAP = {
@@ -154,6 +154,10 @@
     '#qcTabMenu .qc-head{font-size:11.5px;color:var(--muted);padding:4px 14px 8px;font-weight:700;}',
     '#qcTabMenu .qc-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:10px;color:var(--text);font-weight:700;font-size:14px;cursor:pointer;}',
     '#qcTabMenu .qc-item.active{background:var(--frozen);color:#1B1D22;}',
+    '.qc-kfloor{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:5px;margin:0 0 14px;}',
+    '.qc-kfloor-btn{padding:10px 6px;border-radius:9px;border:0;background:transparent;color:var(--muted);font-family:inherit;font-size:12.5px;font-weight:800;cursor:pointer;}',
+    '.qc-kfloor-btn.active{background:var(--frozen);color:#1B1D22;}',
+
     '.qc-mcard .qc-pill{font-size:10.5px;font-weight:900;border-radius:999px;padding:3px 9px;}',
     '.qc-sub{font-size:12.5px;font-weight:900;color:var(--qdi);margin:14px 0 6px;padding-bottom:4px;border-bottom:1px dashed var(--line);}',
     '.qc-sub:first-of-type{margin-top:10px;}',
@@ -338,21 +342,60 @@
     window.refreshAllLineSelects = patched;
   }
 
-  /* ---------------- kresco L levels follow the floor ---------------- */
-  // L1-L2 live on the ground floor (their own hall), L3 and up on the third floor.
-  function krescoLFloor(name){
+  /* ---------------- kresco sheet: its own floor picker ---------------- */
+  // L1-L2 belong to the ground floor, L3 and up to the third floor. The sheet
+  // carries its own choice so it works from either floor.
+  var KSHEET_FLOOR = null;
+
+  function krescoLFloorOfName(name){
     var m = /^L\s*(\d+)$/i.exec(String(name || '').trim());
     if(!m) return 'ground';
     return Number(m[1]) <= 2 ? 'ground' : 'third';
   }
 
+  function krescoSheetFloor(){
+    if(KSHEET_FLOOR === 'ground' || KSHEET_FLOOR === 'third') return KSHEET_FLOOR;
+    return FLOOR === 'third' ? 'third' : 'ground';
+  }
+
+  function buildKrescoFloorPicker(){
+    var view = $('view-weights'); if(!view) return;
+    if($('qcKrescoFloorPicker')) return;
+    var picker = el('div', 'qc-kfloor');
+    picker.id = 'qcKrescoFloorPicker';
+    [['ground', 'الدور الأرضي'], ['third', 'الدور التالت']].forEach(function(pair){
+      var b = el('button', 'qc-kfloor-btn', pair[1]);
+      b.type = 'button';
+      b.dataset.floor = pair[0];
+      b.addEventListener('click', function(){
+        KSHEET_FLOOR = pair[0];
+        paintKrescoFloorPicker();
+        applyKrescoFloor();
+      });
+      picker.appendChild(b);
+    });
+    var anchor = $('krescoLPickerList');
+    var host = anchor ? anchor.parentNode : view;
+    if(host) host.insertBefore(picker, anchor || host.firstChild);
+  }
+
+  function paintKrescoFloorPicker(){
+    var picker = $('qcKrescoFloorPicker'); if(!picker) return;
+    var f = krescoSheetFloor();
+    Array.prototype.slice.call(picker.querySelectorAll('.qc-kfloor-btn')).forEach(function(b){
+      b.classList.toggle('active', b.dataset.floor === f);
+    });
+  }
+
   function applyKrescoFloor(){
+    paintKrescoFloorPicker();
     var box = $('krescoLPickerList'); if(!box) return;
     var chips = Array.prototype.slice.call(box.querySelectorAll('.kresco-l-chip'));
     if(!chips.length) return;
+    var f = krescoSheetFloor();
     var dropped = 0;
     chips.forEach(function(chip){
-      var ok = krescoLFloor(chip.dataset.lname) === FLOOR;
+      var ok = krescoLFloorOfName(chip.dataset.lname) === f;
       chip.style.display = ok ? '' : 'none';
       if(!ok && chip.classList.contains('active')){ chip.classList.remove('active'); dropped++; }
     });
@@ -380,8 +423,9 @@
     saveFloor();
     paintFloorBar();
     applyTabVisibility();
+    // rebuild the line dropdowns first, so lines removed on the previous floor come back
+    try{ if(typeof window.refreshAllLineSelects === 'function') window.refreshAllLineSelects(true); }catch(e){}
     filterLineSelects();
-    try{ applyKrescoFloor(); }catch(e){}
     var active = document.querySelector('.tabs .tab.active');
     var activeFloor = active ? (TAB_FLOOR[active.dataset.tab] || 'ground') : '';
     var activeOk = active && active.style.display !== 'none' && (activeFloor === 'both' || activeFloor === FLOOR);
@@ -749,6 +793,179 @@
     }
     saveRates();
   }
+  /* =================================================================
+     KRESCO FLAVORS — one list per L, separate from the noodle lines.
+     Stored in kresco-l-flavors-v1 = { L1:[...], ..., L6:[...] }.
+     ================================================================= */
+  var KFLAV_KEY = 'kresco-l-flavors-v1';
+  var KFLAV = {};
+  var KRESCO_LNAMES = ['L1', 'L2', 'L3', 'L4', 'L5', 'L6'];
+  var KRESCO_HALLS = ['kresco-ground', 'kresco-new', 'kresco-third'];
+
+  function saveKrescoFlavors(){ try{ storageSet(KFLAV_KEY, JSON.stringify(KFLAV)); }catch(e){} }
+
+  function krescoSeedFlavors(){
+    var out = [];
+    (LINES || []).forEach(function(l){
+      if(KRESCO_HALLS.indexOf(l.id) >= 0 && l.flavors){
+        l.flavors.forEach(function(f){ if(out.indexOf(f) < 0) out.push(f); });
+      }
+    });
+    return out;
+  }
+
+  async function loadKrescoFlavors(){
+    var seed = krescoSeedFlavors();
+    var raw = null;
+    try{ raw = await storageGet(KFLAV_KEY); }catch(e){}
+    if(raw){ try{ KFLAV = JSON.parse(raw) || {}; }catch(e){ KFLAV = {}; } }
+    var changed = false;
+    KRESCO_LNAMES.forEach(function(n){
+      if(!Array.isArray(KFLAV[n]) || !KFLAV[n].length){ KFLAV[n] = seed.slice(); changed = true; }
+    });
+    if(changed) saveKrescoFlavors();
+  }
+
+  function isKrescoHall(lineId){ return KRESCO_HALLS.indexOf(lineId) >= 0; }
+
+  function lsOfKrescoHall(lineId){
+    return lineId === 'kresco-ground' ? ['L1', 'L2'] : ['L3', 'L4', 'L5', 'L6'];
+  }
+
+  function shiftLs(){
+    try{
+      if(typeof window.getShiftLFilterSelection === 'function') return window.getShiftLFilterSelection() || [];
+    }catch(e){}
+    return [];
+  }
+
+  function reportLs(){
+    var inp = $('reportLNumber');
+    var n = inp ? Number(inp.value) : 0;
+    return (n > 0) ? [n] : [];
+  }
+
+  function flavorsForLs(names){
+    var out = [];
+    names.forEach(function(n){
+      (KFLAV[n] || []).forEach(function(f){ if(out.indexOf(f) < 0) out.push(f); });
+    });
+    return out;
+  }
+
+  // Flavors for a line, with Kresco halls reading their own per-L lists.
+  function flavorsForLine(lineId, lnames){
+    if(isKrescoHall(lineId)){
+      var mine = lsOfKrescoHall(lineId);
+      var picked = (lnames || []).map(function(n){ return 'L' + n; }).filter(function(n){ return mine.indexOf(n) >= 0; });
+      return flavorsForLs(picked.length ? picked : mine);
+    }
+    var l = (LINES || []).filter(function(x){ return x.id === lineId; })[0];
+    return (l && l.flavors) ? l.flavors.slice() : [];
+  }
+
+  function lineForId(lineId){
+    var l = (LINES || []).filter(function(x){ return x.id === lineId; })[0];
+    if(l) return l;
+    var onFloor = (LINES || []).filter(function(x){ return floorOf(x.id) === FLOOR; })[0];
+    return onFloor || (LINES || [])[0] || null;
+  }
+
+  /* ---- shift tab: flavor rows read the right list ---- */
+  var qcFlavorRowSeq = 0;
+  function qcAddFlavorRow(flavor, production, palletSize){
+    var box = $('flavorProdList'); if(!box) return;
+    var sel = $('shiftLineSelect');
+    var line = lineForId(sel ? sel.value : '');
+    if(!line) return;
+    var flavors = flavorsForLine(line.id, shiftLs());
+    qcFlavorRowSeq++;
+    var div = el('div', 'row3');
+    div.id = 'qc-frow-' + qcFlavorRowSeq;
+    div.style.marginBottom = '8px';
+    div.style.alignItems = 'end';
+
+    var fsel = el('select', 'fr-flavor');
+    if(!flavors.length){
+      var empty = el('option'); empty.value = ''; empty.textContent = 'مفيش أطعمة'; fsel.appendChild(empty);
+    }
+    flavors.forEach(function(f){
+      var o = el('option'); o.value = f; o.textContent = f;
+      if(f === flavor) o.selected = true;
+      fsel.appendChild(o);
+    });
+    if(flavors.length){
+      fsel.value = (flavor && flavors.indexOf(flavor) >= 0) ? flavor
+                 : (flavors.indexOf(line.defaultFlavor) >= 0 ? line.defaultFlavor : flavors[0]);
+    }
+
+    var prod = el('input', 'fr-production');
+    prod.type = 'number'; prod.min = '0'; prod.placeholder = 'Master Box';
+    prod.value = production || '';
+
+    var wrap = el('div'); wrap.style.display = 'flex'; wrap.style.gap = '4px';
+    var pal = el('input', 'fr-pallet');
+    pal.type = 'number'; pal.min = '1'; pal.title = 'عدد كراتين البالتة';
+    pal.value = palletSize || line.pallet;
+    var rm = el('button', 'rm-btn', '✕');
+    rm.type = 'button';
+    rm.addEventListener('click', function(){ div.remove(); try{ updateShiftStats(); }catch(e){} });
+    wrap.appendChild(pal); wrap.appendChild(rm);
+
+    div.appendChild(fsel); div.appendChild(prod); div.appendChild(wrap);
+    box.appendChild(div);
+
+    fsel.addEventListener('change', function(){ try{ updateShiftStats(); }catch(e){} });
+    prod.addEventListener('input', function(){ try{ updateShiftStats(); }catch(e){} });
+    pal.addEventListener('input', function(){ try{ updateShiftStats(); }catch(e){} });
+  }
+
+  function qcResetFlavorRows(){
+    var box = $('flavorProdList'); if(!box) return;
+    box.innerHTML = '';
+    var sel = $('shiftLineSelect');
+    var line = lineForId(sel ? sel.value : '');
+    if(!line) return;
+    var flavors = flavorsForLine(line.id, shiftLs());
+    qcAddFlavorRow(flavors.length ? flavors[0] : '', '', line.pallet);
+  }
+
+  /* ---- report tab: quick-insert row reads the right list ---- */
+  function qcRenderReportFlavorQuickRow(){
+    var row = $('reportFlavorQuickRow'); if(!row) return;
+    row.innerHTML = '<span class="hint" style="margin:0;">إدراج سريع (تم إيقاف):</span>';
+    var sel = $('lineSelect');
+    var flavors = flavorsForLine(sel ? sel.value : '', reportLs());
+    flavors.forEach(function(flavor){
+      var btn = el('button', 'btn btn-secondary quick-count-btn', flavor);
+      btn.type = 'button';
+      btn.addEventListener('click', function(){
+        var countEl = $('frozenCount');
+        var count = countEl ? countEl.value.trim() : '';
+        var ta = $('reportText'); if(!ta) return;
+        var snippet = 'تم إيقاف ' + count + ' كرتونة ' + flavor + '\nالسبب\n';
+        var existing = ta.value;
+        var sep = existing && existing.slice(-1) !== '\n' ? '\n' : '';
+        ta.value = existing + sep + snippet;
+        ta.focus();
+        try{ ta.setSelectionRange(ta.value.length, ta.value.length); }catch(e){}
+      });
+      row.appendChild(btn);
+    });
+  }
+
+  function patchFlavorSources(){
+    window.addFlavorRow = qcAddFlavorRow;
+    window.resetFlavorRows = qcResetFlavorRows;
+    window.renderReportFlavorQuickRow = qcRenderReportFlavorQuickRow;
+    var lnum = $('reportLNumber');
+    if(lnum && !lnum.__qcBound){
+      lnum.__qcBound = true;
+      lnum.addEventListener('input', function(){ try{ qcRenderReportFlavorQuickRow(); }catch(e){} });
+      lnum.addEventListener('change', function(){ try{ qcRenderReportFlavorQuickRow(); }catch(e){} });
+    }
+  }
+
 
   /* ---------------- settings: machines + floor map ---------------- */
   function buildSettingsCards(){
@@ -896,7 +1113,12 @@
     buildSettingsCards();
     removeShareCard();
     patchRefresh();
+    buildKrescoFloorPicker();
     patchKrescoPicker();
+    await loadKrescoFlavors();
+    patchFlavorSources();
+    try{ qcResetFlavorRows(); }catch(e){}
+    try{ qcRenderReportFlavorQuickRow(); }catch(e){}
     paintFloorBar();
     setFloor(FLOOR, { silent:true });
     renderRates();
