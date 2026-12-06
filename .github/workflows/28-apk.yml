@@ -53,7 +53,7 @@ jobs:
           cp 2-icon.png app/icon.png
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
           cd app
-          sed -i 's#version="1.0.0"#version="1.0.1" android-versionCode="10001"#' config.xml
+          sed -i 's#version="1.0.0"#version="1.0.2" android-versionCode="10002"#' config.xml
           grep -m1 '<widget' config.xml || true
           sed -i 's|</widget>|    <icon src="icon.png" />\n    <preference name="StatusBarBackgroundColor" value="#1B1D22" />\n    <preference name="StatusBarStyle" value="lightcontent" />\n    <preference name="StatusBarOverlaysWebView" value="false" />\n</widget>|' config.xml
           cat config.xml
