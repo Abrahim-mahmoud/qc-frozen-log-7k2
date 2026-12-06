@@ -37,7 +37,7 @@ jobs:
         run: |
           set -e
           npm i -g cordova
-          cordova create app com.abrahim.qclog "QC Frozen Log" --version 1.0.1
+          cordova create app com.abrahim.qclog "QC Frozen Log"
           cat 22-part-0.txt 25a-part-1.txt 25b-part-1.txt 25c-part-1.txt 25d-part-1.txt 27-part-2.txt 29-lang.txt 30-tabs.txt 31-statusbar.txt > index-new.html
           ACTUAL=$(sha256sum index-new.html | awk '{print $1}')
           echo "index-new.html sha256 = $ACTUAL size=$(wc -c < index-new.html)"
@@ -53,6 +53,8 @@ jobs:
           cp 2-icon.png app/icon.png
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
           cd app
+          sed -i 's#version="1.0.0"#version="1.0.1" android-versionCode="10001"#' config.xml
+          grep -m1 '<widget' config.xml || true
           sed -i 's|</widget>|    <icon src="icon.png" />\n    <preference name="StatusBarBackgroundColor" value="#1B1D22" />\n    <preference name="StatusBarStyle" value="lightcontent" />\n    <preference name="StatusBarOverlaysWebView" value="false" />\n</widget>|' config.xml
           cat config.xml
           cat > build.json <<JSON
