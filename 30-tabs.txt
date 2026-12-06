@@ -1,3 +1,4 @@
+<script>
 /* =====================================================================
    FLOORS + MACHINE RATES SHEET  (v1)
    Appended after all existing parts, so every app global already exists.
@@ -832,3 +833,5 @@
   }
   window.addEventListener('load', function(){ setTimeout(function(){ try{ renderRates(); }catch(e){} }, 300); });
 })();
+
+</script>
