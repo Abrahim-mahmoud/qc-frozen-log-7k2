@@ -21,8 +21,8 @@
 
   // tab -> floor it belongs to ('both' = always visible)
   var TAB_FLOOR = {
-    report:'ground', log:'ground', shift:'ground', productivity:'ground', rates:'ground',
-    weights:'third', line:'third'
+    report:'both', log:'both', shift:'both', productivity:'both',
+    rates:'ground', weights:'third', line:'third'
   };
 
   var DEFAULT_FMAP = {
@@ -223,7 +223,10 @@
   function allTabs(){ return Array.prototype.slice.call(document.querySelectorAll('.tabs .tab')); }
 
   function tabsOfFloor(){
-    return allTabs().filter(function(t){ return (TAB_FLOOR[t.dataset.tab] || 'ground') === FLOOR; });
+    return allTabs().filter(function(t){
+      var f = TAB_FLOOR[t.dataset.tab] || 'ground';
+      return f === 'both' || f === FLOOR;
+    });
   }
 
   function applyTabVisibility(){
@@ -335,6 +338,41 @@
     window.refreshAllLineSelects = patched;
   }
 
+  /* ---------------- kresco L levels follow the floor ---------------- */
+  // L1-L2 live on the ground floor (their own hall), L3 and up on the third floor.
+  function krescoLFloor(name){
+    var m = /^L\s*(\d+)$/i.exec(String(name || '').trim());
+    if(!m) return 'ground';
+    return Number(m[1]) <= 2 ? 'ground' : 'third';
+  }
+
+  function applyKrescoFloor(){
+    var box = $('krescoLPickerList'); if(!box) return;
+    var chips = Array.prototype.slice.call(box.querySelectorAll('.kresco-l-chip'));
+    if(!chips.length) return;
+    var dropped = 0;
+    chips.forEach(function(chip){
+      var ok = krescoLFloor(chip.dataset.lname) === FLOOR;
+      chip.style.display = ok ? '' : 'none';
+      if(!ok && chip.classList.contains('active')){ chip.classList.remove('active'); dropped++; }
+    });
+    if(dropped && typeof window.renderKrescoMachines === 'function'){
+      try{ window.renderKrescoMachines(); }catch(e){}
+    }
+  }
+
+  function patchKrescoPicker(){
+    if(typeof window.renderKrescoLPicker !== 'function' || window.renderKrescoLPicker.__qcPatched) return;
+    var orig = window.renderKrescoLPicker;
+    var patched = function(){
+      var out = orig.apply(this, arguments);
+      try{ applyKrescoFloor(); }catch(e){}
+      return out;
+    };
+    patched.__qcPatched = true;
+    window.renderKrescoLPicker = patched;
+  }
+
   /* ---------------- floor switching ---------------- */
   function setFloor(f, opts){
     opts = opts || {};
@@ -343,8 +381,10 @@
     paintFloorBar();
     applyTabVisibility();
     filterLineSelects();
+    try{ applyKrescoFloor(); }catch(e){}
     var active = document.querySelector('.tabs .tab.active');
-    var activeOk = active && active.style.display !== 'none' && (TAB_FLOOR[active.dataset.tab] || 'ground') === FLOOR;
+    var activeFloor = active ? (TAB_FLOOR[active.dataset.tab] || 'ground') : '';
+    var activeOk = active && active.style.display !== 'none' && (activeFloor === 'both' || activeFloor === FLOOR);
     if(!activeOk){
       var def = (FLOORS.filter(function(x){ return x.id === f; })[0] || FLOORS[0]).defTab;
       var target = document.querySelector('.tabs .tab[data-tab="' + def + '"]');
@@ -809,6 +849,16 @@
     }
   }
 
+  /* ---------------- hide the team-share card (asked for, for now) ---------------- */
+  function removeShareCard(){
+    try{
+      var b = $('copyAllBtn');
+      if(!b) return;
+      var card = b.closest ? b.closest('.card') : null;
+      if(card && card.parentNode) card.parentNode.removeChild(card);
+    }catch(e){}
+  }
+
   /* ---------------- init ---------------- */
   async function init(){
     try{ await loadAll(); }catch(e){}
@@ -819,7 +869,9 @@
     buildTabStrip();
     buildRatesView();
     buildSettingsCards();
+    removeShareCard();
     patchRefresh();
+    patchKrescoPicker();
     paintFloorBar();
     setFloor(FLOOR, { silent:true });
     renderRates();
