@@ -157,6 +157,8 @@
     '.qc-kfloor{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:5px;margin:0 0 14px;}',
     '.qc-kfloor-btn{padding:10px 6px;border-radius:9px;border:0;background:transparent;color:var(--muted);font-family:inherit;font-size:12.5px;font-weight:800;cursor:pointer;}',
     '.qc-kfloor-btn.active{background:var(--frozen);color:#1B1D22;}',
+    '.qc-need{border-color:#E23B3B !important;box-shadow:inset 0 0 0 1px rgba(226,59,59,.45) !important;}',
+
 
     '.qc-mcard .qc-pill{font-size:10.5px;font-weight:900;border-radius:999px;padding:3px 9px;}',
     '.qc-sub{font-size:12.5px;font-weight:900;color:var(--qdi);margin:14px 0 6px;padding-bottom:4px;border-bottom:1px dashed var(--line);}',
@@ -966,6 +968,134 @@
     }
   }
 
+  /* =================================================================
+     KRESCO MESSAGE: never print a block that was not actually filled.
+     Also marks empty fields in red on screen.
+     ================================================================= */
+  function qcIsEmptyInput(el){ return !el || String(el.value || '').trim() === ''; }
+
+  function qcParticleSection(){
+    var toggle = $('krescoParticleToggle');
+    if(!toggle || !toggle.classList.contains('active')) return null;
+    var machineEl = $('krescoParticleMachine');
+    var inEl = $('krescoParticleIn');
+    var outEl = $('krescoParticleOut');
+    var bagEl = $('krescoParticleBagWeight');
+    var hasAny = [machineEl, inEl, outEl, bagEl].some(function(e){ return !qcIsEmptyInput(e); });
+    if(!hasAny) return null;
+    var lines = ['*Particle Size Test*'];
+    if(!qcIsEmptyInput(machineEl)) lines.push('Machine: ' + machineEl.value.trim());
+    if(!qcIsEmptyInput(inEl)) lines.push('In: ' + inEl.value.trim() + '%');
+    if(!qcIsEmptyInput(outEl)) lines.push('Out :' + outEl.value.trim() + ' %');
+    if(!qcIsEmptyInput(bagEl)) lines.push('Bages Weight : ' + bagEl.value.trim() + ' G');
+    return lines;
+  }
+
+  /* One machine line, exactly one of three outcomes:
+       number entered  -> "machine N: <value>gm"
+       stop pressed    -> "machine N: stop"
+       neither         -> no line at all                                   */
+  function qcKrescoMachineLines(lg){
+    var out = [];
+    (lg.machines || []).forEach(function(m){
+      if(m.stop){ out.push('machine ' + m.num + ': stop'); return; }
+      var hasNum = m.value !== null && m.value !== undefined && m.value !== '' && isFinite(Number(m.value));
+      if(!hasNum) return;
+      out.push('machine ' + m.num + ': ' + m.value + 'gm');
+    });
+    return out;
+  }
+
+  function qcBuildKrescoMessage(lGroupsData, opts){
+    opts = opts || {};
+    var en = (typeof window.appIsEnglish === 'function') ? window.appIsEnglish() : false;
+    var title = (typeof window.KRESCO_HEADER_TITLE === 'string' && window.KRESCO_HEADER_TITLE) ? window.KRESCO_HEADER_TITLE : 'Average weights';
+    var names = (lGroupsData || []).map(function(lg){ return lg.name; }).join(en ? ', ' : '، ');
+
+    // keep only the L blocks that actually have something to say
+    var blocks = [];
+    (lGroupsData || []).forEach(function(lg){
+      var machineLines = qcKrescoMachineLines(lg);
+      if(machineLines.length) blocks.push({ lg: lg, machineLines: machineLines });
+    });
+
+    var lines = [title + ' - ' + names, '*Average weights*', ''];
+
+    blocks.forEach(function(block, idx){
+      var lg = block.lg;
+      lines.push('*' + lg.name + '*');
+      block.machineLines.forEach(function(l){ lines.push(l); });
+      if(opts.includeLAvg){
+        var vals = (lg.machines || []).filter(function(m){ return !m.stop && m.value !== null && m.value !== undefined && m.value !== '' && isFinite(Number(m.value)); }).map(function(m){ return Number(m.value); });
+        if(vals.length){
+          var avg = Math.round((vals.reduce(function(a, c){ return a + c; }, 0) / vals.length) * 10) / 10;
+          lines.push('');
+          lines.push('*' + lg.name + ' Average: ' + avg + 'gm*');
+        }
+      }
+      if(idx < blocks.length - 1){
+        lines.push('');
+        lines.push('______________________');
+        lines.push('');
+      }
+    });
+
+    var specMin = opts.specMin, specMax = opts.specMax;
+    if(specMin !== undefined && specMax !== undefined){
+      lines.push('______________________');
+      lines.push('*Pack weight specification*');
+      lines.push(specMin + '/' + specMax + ' G ⚖️');
+      var hasOut = (lGroupsData || []).some(function(lg){
+        return (lg.machines || []).some(function(m){
+          return !m.stop && m.value !== null && m.value !== undefined && m.value !== '' && isFinite(Number(m.value)) && (Number(m.value) < specMin || Number(m.value) > specMax);
+        });
+      });
+      if(hasOut) lines.push(en ? '*Adjusting machines out of spec*' : '*جاري تعديل الماكينات الخارجة عن المواصفة*');
+    }
+
+    var particle = qcParticleSection();
+    if(particle){
+      lines.push('______________________');
+      particle.forEach(function(l){ lines.push(l); });
+    }
+
+    if(!blocks.length && !particle) return '';
+    return lines.join('\n');
+  }
+
+  /* ---- red marks on whatever is still empty ---- */
+  function qcMarkGaps(){
+    var view = $('view-weights'); if(!view) return;
+    Array.prototype.slice.call(view.querySelectorAll('.kresco-machine-row')).forEach(function(row){
+      var chip = row.querySelector('.kresco-stop-chip');
+      var inp = row.querySelector('.kresco-weight-input');
+      if(!inp) return;
+      var stopped = chip && chip.classList.contains('active');
+      var empty = String(inp.value || '').trim() === '';
+      inp.classList.toggle('qc-need', empty && !stopped);
+    });
+    var toggle = $('krescoParticleToggle');
+    var on = toggle && toggle.classList.contains('active');
+    ['krescoParticleMachine', 'krescoParticleIn', 'krescoParticleOut', 'krescoParticleBagWeight'].forEach(function(id){
+      var e = $(id); if(!e) return;
+      e.classList.toggle('qc-need', on && String(e.value || '').trim() === '');
+    });
+  }
+
+  function patchKrescoMessage(){
+    if(typeof window.buildKrescoMessage !== 'function' || window.buildKrescoMessage.__qcPatched) return;
+    qcBuildKrescoMessage.__qcPatched = true;
+    window.buildKrescoMessage = qcBuildKrescoMessage;
+  }
+
+  function bindKrescoGaps(){
+    var view = $('view-weights'); if(!view) return;
+    if(view.__qcGapsBound) return;
+    view.__qcGapsBound = true;
+    view.addEventListener('input', function(){ try{ qcMarkGaps(); }catch(e){} });
+    view.addEventListener('click', function(){ setTimeout(function(){ try{ qcMarkGaps(); }catch(e){} }, 30); });
+  }
+
 
   /* ---------------- settings: machines + floor map ---------------- */
   function buildSettingsCards(){
@@ -1117,6 +1247,9 @@
     patchKrescoPicker();
     await loadKrescoFlavors();
     patchFlavorSources();
+    patchKrescoMessage();
+    bindKrescoGaps();
+    try{ qcMarkGaps(); }catch(e){}
     try{ qcResetFlavorRows(); }catch(e){}
     try{ qcRenderReportFlavorQuickRow(); }catch(e){}
     paintFloorBar();
@@ -1132,5 +1265,4 @@
   }
   window.addEventListener('load', function(){ setTimeout(function(){ try{ renderRates(); }catch(e){} }, 300); });
 })();
-
 </script>
