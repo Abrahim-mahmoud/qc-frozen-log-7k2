@@ -260,30 +260,77 @@ function collectKrescoReadings(){
 // ---------- Import a colleague's message ----------
 function parseKrescoMessage(text){
   const normalized = text.replace(/\r\n/g, '\n');
-  const hasAnyMachine = /machine\s+\d+\s*:\s*(stop|[\d.]+)/i.test(normalized);
+  const lines = normalized.split('\n');
+  const hasAnyMachine = /machine\s+\d+\s*:\s*(stop|[\d.]+)/i.test(normalized)
+    || /^\s*MC\s*\d+\s*:\s*(stop|[\d.]+)/im.test(normalized);
   if(!hasAnyMachine) return { error: 'لم يتم العثور على أي قراءات ماكينات صالحة في النص الملصوق.' };
 
-  const sectionRegex = /\*([^*\n]+)\*/g;
-  const headers = [];
-  let hm;
-  while((hm = sectionRegex.exec(normalized)) !== null){
-    headers.push({ name: hm[1].trim(), index: hm.index, endOfMatch: hm.index + hm[0].length });
-  }
-
   const lGroupsData = [];
-  headers.forEach((h, i)=>{
-    if(/average|pack weight|particle size|specification/i.test(h.name)) return;
-    const sectionEnd = (i+1 < headers.length) ? headers[i+1].index : normalized.length;
-    const sectionText = normalized.slice(h.endOfMatch, sectionEnd);
-    const machines = [];
-    const localRegex = /machine\s+(\d+)\s*:\s*(stop|[\d.]+)\s*(?:gm)?/gi;
-    let mm;
-    while((mm = localRegex.exec(sectionText)) !== null){
-      const num = Number(mm[1]);
-      machines.push((mm[2].toLowerCase()==='stop') ? {num, stop:true, value:null} : {num, stop:false, value:Number(mm[2])});
+  let parsedFloor = null;
+
+  // ---------- current shape ----------
+  //   Kresco third floor
+  //   L3
+  //   MC1: 52gm / MC2: stop
+  //   (blank)
+  //   Average weight= 44gm
+  // Every L restarts at MC1, so MC k of L<n> maps back to the real machine
+  // number from the configured L (L1 = 1-6, L2 = 7-12, L3 = 13-18, ...).
+  let currentGroup = null;
+  lines.forEach(rawLine=>{
+    const line = rawLine.trim();
+    if(!line) return;
+    const floorMatch = /^kresco\s+(ground|third)\s+floor$/i.exec(line);
+    if(floorMatch){ parsedFloor = floorMatch[1].toLowerCase(); currentGroup = null; return; }
+    const lMatch = /^L\s*(\d+)$/i.exec(line);
+    if(lMatch){
+      const name = 'L' + Number(lMatch[1]);
+      currentGroup = { name, machines: [] };
+      lGroupsData.push(currentGroup);
+      return;
     }
-    if(machines.length>0) lGroupsData.push({ name: h.name, machines });
+    const mcMatch = /^MC\s*(\d+)\s*:\s*(stop|[\d.]+)\s*(?:gm|g)?$/i.exec(line);
+    if(mcMatch && currentGroup){
+      const mcIndex = Number(mcMatch[1]);
+      let realNum = mcIndex;
+      const configured = KRESCO_LS.filter(l=>l.name === currentGroup.name)[0];
+      if(configured && configured.machines && configured.machines[mcIndex-1] !== undefined){
+        realNum = configured.machines[mcIndex-1];
+      }
+      if(mcMatch[2].toLowerCase() === 'stop'){
+        currentGroup.machines.push({ num: realNum, stop: true, value: null });
+      } else {
+        currentGroup.machines.push({ num: realNum, stop: false, value: Number(mcMatch[2]) });
+      }
+    }
   });
+
+  // ---------- earlier shape, still accepted ----------
+  //   Average weights - L3
+  //   *Average weights*
+  //   *L3*
+  //   machine 13: 52gm
+  if(lGroupsData.length === 0){
+    const sectionRegex = /\*([^*\n]+)\*/g;
+    const headers = [];
+    let hm;
+    while((hm = sectionRegex.exec(normalized)) !== null){
+      headers.push({ name: hm[1].trim(), index: hm.index, endOfMatch: hm.index + hm[0].length });
+    }
+    headers.forEach((h, i)=>{
+      if(/average|pack weight|particle size|specification/i.test(h.name)) return;
+      const sectionEnd = (i+1 < headers.length) ? headers[i+1].index : normalized.length;
+      const sectionText = normalized.slice(h.endOfMatch, sectionEnd);
+      const machines = [];
+      const localRegex = /machine\s+(\d+)\s*:\s*(stop|[\d.]+)\s*(?:gm)?/gi;
+      let mm;
+      while((mm = localRegex.exec(sectionText)) !== null){
+        const num = Number(mm[1]);
+        machines.push((mm[2].toLowerCase()==='stop') ? {num, stop:true, value:null} : {num, stop:false, value:Number(mm[2])});
+      }
+      if(machines.length>0) lGroupsData.push({ name: h.name, machines });
+    });
+  }
 
   if(lGroupsData.length===0) return { error: 'لم يتم العثور على أي قراءات ماكينات صالحة في النص الملصوق.' };
 
@@ -301,7 +348,8 @@ function parseKrescoMessage(text){
     };
   }
 
-  const specMatch = normalized.match(/(\d+)\s*\/\s*(\d+)\s*G/);
+  // "47/57 G" (earlier shape) and "⚖️ G 47/57" (current shape)
+  const specMatch = normalized.match(/(\d+)\s*\/\s*(\d+)\s*G/i) || normalized.match(/\bG\s*(\d+)\s*\/\s*(\d+)/i);
   const specMin = specMatch ? Number(specMatch[1]) : KRESCO_SPEC.min;
   const specMax = specMatch ? Number(specMatch[2]) : KRESCO_SPEC.max;
 
@@ -309,8 +357,8 @@ function parseKrescoMessage(text){
   const totalStops = lGroupsData.reduce((sum,lg)=>sum+lg.machines.filter(m=>m.stop).length, 0);
 
   return {
-    lGroupsData, specMin, specMax,
-    includeLAvg: /\*[^*]+\s+Average:\s*[\d.]+gm\*/i.test(normalized),
+    lGroupsData, specMin, specMax, floor: parsedFloor,
+    includeLAvg: /\*[^*]+\s+Average:\s*[\d.]+gm\*/i.test(normalized) || /average\s*weight\s*[=:]\s*[\d.]+/i.test(normalized),
     includeParticle: particleSize !== null,
     particleSize, totalReadings, totalStops
   };
