@@ -992,25 +992,50 @@
   }
 
   /* One machine line, exactly one of three outcomes:
-       number entered  -> "machine N: <value>gm"
-       stop pressed    -> "machine N: stop"
-       neither         -> no line at all                                   */
+       number entered  -> "MCk: <value>gm"
+       stop pressed    -> "MCk: stop"
+       neither         -> no line at all
+     k is the machine's position inside its own L (1..6), so every L starts
+     at MC1 even though the real machine numbers run 1-36 across the floor. */
+  function qcMachineIndexInL(lg, m, idx){
+    try{
+      var l = KRESCO_LS.filter(function(x){ return x.name === lg.name; })[0];
+      if(l && l.machines){
+        var p = l.machines.indexOf(Number(m.num));
+        if(p >= 0) return p + 1;
+      }
+    }catch(e){}
+    return idx + 1;
+  }
+
   function qcKrescoMachineLines(lg){
     var out = [];
-    (lg.machines || []).forEach(function(m){
-      if(m.stop){ out.push('machine ' + m.num + ': stop'); return; }
+    (lg.machines || []).forEach(function(m, idx){
+      var k = qcMachineIndexInL(lg, m, idx);
+      if(m.stop){ out.push('MC' + k + ': stop'); return; }
       var hasNum = m.value !== null && m.value !== undefined && m.value !== '' && isFinite(Number(m.value));
       if(!hasNum) return;
-      out.push('machine ' + m.num + ': ' + m.value + 'gm');
+      out.push('MC' + k + ': ' + m.value + 'gm');
     });
     return out;
+  }
+
+  /* The floor is chosen by the L itself, as agreed: L1-L2 sit on the ground
+     floor, L3 and up on the third floor. The floor line is the first line of
+     the copied message. */
+  function qcKrescoFloorLine(lGroupsData){
+    var first = (lGroupsData || [])[0];
+    var floor = '';
+    try{
+      if(first) floor = krescoLFloorOfName(first.name);
+      if(floor !== 'third' && floor !== 'ground') floor = krescoSheetFloor();
+    }catch(e){ floor = 'ground'; }
+    return floor === 'third' ? 'Kresco third floor' : 'Kresco ground floor';
   }
 
   function qcBuildKrescoMessage(lGroupsData, opts){
     opts = opts || {};
     var en = (typeof window.appIsEnglish === 'function') ? window.appIsEnglish() : false;
-    var title = (typeof window.KRESCO_HEADER_TITLE === 'string' && window.KRESCO_HEADER_TITLE) ? window.KRESCO_HEADER_TITLE : 'Average weights';
-    var names = (lGroupsData || []).map(function(lg){ return lg.name; }).join(en ? ', ' : '، ');
 
     // keep only the L blocks that actually have something to say
     var blocks = [];
@@ -1019,24 +1044,23 @@
       if(machineLines.length) blocks.push({ lg: lg, machineLines: machineLines });
     });
 
-    var lines = [title + ' - ' + names, '*Average weights*', ''];
+    var lines = [];
+    if(blocks.length) lines.push(qcKrescoFloorLine(lGroupsData));
 
     blocks.forEach(function(block, idx){
       var lg = block.lg;
-      lines.push('*' + lg.name + '*');
+      lines.push(lg.name);
       block.machineLines.forEach(function(l){ lines.push(l); });
       if(opts.includeLAvg){
         var vals = (lg.machines || []).filter(function(m){ return !m.stop && m.value !== null && m.value !== undefined && m.value !== '' && isFinite(Number(m.value)); }).map(function(m){ return Number(m.value); });
         if(vals.length){
           var avg = Math.round((vals.reduce(function(a, c){ return a + c; }, 0) / vals.length) * 10) / 10;
           lines.push('');
-          lines.push('*' + lg.name + ' Average: ' + avg + 'gm*');
+          lines.push('Average weight= ' + avg + 'gm');
         }
       }
       if(idx < blocks.length - 1){
-        lines.push('');
         lines.push('______________________');
-        lines.push('');
       }
     });
 
@@ -1044,7 +1068,7 @@
     if(specMin !== undefined && specMax !== undefined){
       lines.push('______________________');
       lines.push('*Pack weight specification*');
-      lines.push(specMin + '/' + specMax + ' G ⚖️');
+      lines.push('⚖️ G ' + specMin + '/' + specMax);
       var hasOut = (lGroupsData || []).some(function(lg){
         return (lg.machines || []).some(function(m){
           return !m.stop && m.value !== null && m.value !== undefined && m.value !== '' && isFinite(Number(m.value)) && (Number(m.value) < specMin || Number(m.value) > specMax);
