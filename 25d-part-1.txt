@@ -14,6 +14,7 @@
       frozenCount, text,
       rawText: bodyText,
       defectCounts,
+      defects: defectsForEntry,
       lineId: lineSelect.value,
       lNumber,
       period,
@@ -27,6 +28,8 @@
     document.getElementById('defectA').value='';
     document.getElementById('defectB').value='';
     document.getElementById('defectC').value='';
+    selectedDefects = [];
+    renderDefectSuggestRow(); renderDefectQtyRows(); renderDefectPrintHint();
     document.getElementById('frozenCount').value='';
     document.getElementById('reportText').value='';
     document.getElementById('reportLNumber').value='';
@@ -607,7 +610,7 @@ document.getElementById('generateShiftBtn').addEventListener('click', async ()=>
     rows.forEach(r=>{
       const pallets = roundBale(r.production/(r.pallet||90));
       const flavorTxt = (EN_REPORT && typeof window.qcFlavorEN === 'function') ? window.qcFlavorEN(r.flavor) : r.flavor;
-      approvedLines += EN_REPORT ? `*${pallets} Pallets ${prefix}${flavorTxt}*\n` : `*${pallets} بالته ${prefix}${flavorTxt}*\n`;
+      approvedLines += EN_REPORT ? `*${pallets} Pallets ${prefix}${flavorTxt}*\n` : `*${pallets} بالتة ${prefix}${flavorTxt}*\n`;
     });
     approvedLines = approvedLines.trim();
 
@@ -699,6 +702,30 @@ function renderProdLFilterSelect(){
 }
 document.getElementById('prodLSelect').addEventListener('change', updateProdStats);
 
+// Totals the defects saved on the frozen reports in scope, in the defect-list
+// order, and formats each quantity with the line's own pallet size.
+function aggregateDefects(entryList, lineId){
+  const size = Number(getLine(lineId).pallet)||90;
+  const totals = new Map();
+  entryList.forEach(en=>{
+    (en.defects||[]).forEach(d=>{
+      if(!d || !d.name) return;
+      const cur = totals.get(d.name) || { pallets:0, cartons:0 };
+      cur.pallets += Math.max(0, Math.floor(Number(d.pallets)||0));
+      cur.cartons += Math.max(0, Math.floor(Number(d.cartons)||0));
+      totals.set(d.name, cur);
+    });
+  });
+  const out = [];
+  const push = (name, t)=>{
+    const qty = formatQtyForPalletSize(t.pallets, t.cartons, size);
+    if(qty) out.push({ name, qty });
+  };
+  DEFECTS.forEach(name=>{ const t = totals.get(name); if(t) push(name, t); });
+  totals.forEach((t, name)=>{ if(!DEFECTS.includes(name)) push(name, t); });
+  return out;
+}
+
 function updateProdStats(){
   const lineId = prodLineSelect.value;
   renderProdLFilterSelect();
@@ -741,7 +768,11 @@ document.getElementById('generateProdBtn').addEventListener('click', async ()=>{
     const pct = truncatedPct(frozenTotal, production).toFixed(1);
     const lineUpper = getLine(lineId).label.toUpperCase();
 
-    const txt = `*${lineUpper}*\nProductivity:  ${production} MB\nFrozen: ${frozenTotal}MB (${pct}%)`;
+    const defectAgg = aggregateDefects(filteredEntries, lineId);
+    let txt = `*${lineUpper}*\nProductivity:${production}  MB\nFrozen: ${frozenTotal}MB (${pct}%)`;
+    if(defectAgg.length){
+      txt += '\nتفصيل العيوب\n' + defectAgg.map(d=>`📌${d.qty} ${d.name}`).join('\n');
+    }
 
     const box = document.getElementById('prodPreviewBox');
     box.style.display = 'block';
