@@ -303,6 +303,12 @@ input:disabled, select:disabled{opacity:.75; cursor:not-allowed; -webkit-text-fi
         <div id="quickPresetButtons" style="display:contents;"></div>
       </div>
 
+      <label>تفصيل العيوب</label>
+      <div class="hint" style="margin-bottom:8px;">اضغط على العيب اللي حصل، وحدد الكمية بالبالتة أو بالكرتونة</div>
+      <div id="defectSuggestRow" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;"></div>
+      <div id="defectQtyList" style="display:flex; flex-direction:column; gap:6px;"></div>
+      <div class="hint" id="defectPrintHint" style="margin-top:8px; display:none;"></div>
+
       <label>نص التقرير</label>
       <div class="quick-count-row" id="reportFlavorQuickRow" style="margin-bottom:8px;">
         <span class="hint" style="margin:0;">إدراج سريع (تم إيقاف):</span>
@@ -810,6 +816,15 @@ input:disabled, select:disabled{opacity:.75; cursor:not-allowed; -webkit-text-fi
       </div>
       <button class="btn btn-approved" id="saveQuickPresetsBtn" style="margin-top:10px;">💾 حفظ القوالب</button>
       <div class="copy-flash" id="copyFlashQuickPresets"></div>
+    </div>
+
+    <div class="card">
+      <h2>📌 قائمة العيوب (تفصيل العيوب)</h2>
+      <div class="hint" style="margin-bottom:10px;">الأسماء اللي بتظهر كأزرار في تاب "تقرير فروزن" تحت "تفصيل العيوب". تقدر تضيف وتحذف براحتك.</div>
+      <div id="defectListSettings" style="display:flex; flex-direction:column; gap:8px;"></div>
+      <button class="btn btn-secondary" id="addDefectNameBtn" style="margin-top:10px;">➕ إضافة عيب جديد</button>
+      <button class="btn btn-approved" id="saveDefectListBtn" style="margin-top:10px;">💾 حفظ قائمة العيوب</button>
+      <div class="copy-flash" id="copyFlashDefectList"></div>
     </div>
 
     <div class="card">
