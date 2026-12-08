@@ -906,6 +906,7 @@ document.getElementById('settingsBtn').addEventListener('click', ()=>{
   renderLinesConfig();
   document.getElementById('showKrescoLFiltersToggle').checked = showKrescoLFilters;
   renderQuickPresetsSettings();
+  renderDefectListSettings();
   renderKrescoLConfigList();
   document.getElementById('krescoHeaderTitleSetting').value = KRESCO_HEADER_TITLE;
   renderKrescoSpecSettings();
@@ -1203,6 +1204,162 @@ document.getElementById('saveQuickPresetsBtn').addEventListener('click', async (
   flash('copyFlashQuickPresets', '✅ تم حفظ القوالب');
 });
 
+// ============================================================
+// DEFECT LIST (تفصيل العيوب)
+// Names are editable from settings; each saved report carries the picked
+// defects as name + pallets + cartons so the productivity message can total
+// them without re-reading text. Quantities are printed the way he writes
+// them: بالتة for one full pallet, N بالته for several, N كرتونة below a
+// pallet, and "N بالتة و M كرتونة" when both parts are present.
+// ============================================================
+const DEFAULT_DEFECTS = ['نقص اعداد','لحام عرضى مفتوح','تعبئة هوالك'];
+let DEFECTS = DEFAULT_DEFECTS.slice();
+let selectedDefects = [];
+
+async function loadDefectList(){
+  const raw = await storageGet('defect-list-v1');
+  if(raw){
+    try{
+      const parsed = JSON.parse(raw);
+      if(Array.isArray(parsed)){
+        const clean = parsed.map(s=>String(s||'').trim()).filter(Boolean);
+        if(clean.length) DEFECTS = clean;
+      }
+    }catch(e){}
+  }
+}
+async function saveDefectList(){ await storageSet('defect-list-v1', JSON.stringify(DEFECTS)); }
+
+// Core formatter: turns pallets + cartons into the words used in the message.
+// Any carton count at or above the line's pallet size is converted to pallets.
+function formatQtyForPalletSize(pallets, cartons, size){
+  let p = Math.max(0, Math.floor(Number(pallets)||0));
+  let c = Math.max(0, Math.floor(Number(cartons)||0));
+  const sz = Number(size)||0;
+  if(sz > 0 && c >= sz){ p += Math.floor(c/sz); c = c % sz; }
+  const palletTxt = p === 1 ? 'بالتة' : `${p} بالته`;
+  if(p > 0 && c > 0) return `${palletTxt} و ${c} كرتونة`;
+  if(p > 0) return palletTxt;
+  if(c > 0) return `${c} كرتونة`;
+  return '';
+}
+function palletSizeForCurrentLine(){ return Number(getLine(lineSelect.value).pallet)||90; }
+function formatDefectQty(pallets, cartons){ return formatQtyForPalletSize(pallets, cartons, palletSizeForCurrentLine()); }
+
+function renderDefectSuggestRow(){
+  const row = document.getElementById('defectSuggestRow');
+  if(!row) return;
+  row.innerHTML = '';
+  DEFECTS.forEach(name=>{
+    const picked = selectedDefects.some(d=>d.name===name);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-secondary quick-count-btn';
+    btn.textContent = (picked ? '✓ ' : '') + name;
+    if(picked){
+      btn.style.background = 'var(--frozen)';
+      btn.style.color = '#1B1D22';
+      btn.style.borderColor = 'var(--frozen)';
+      btn.style.fontWeight = '900';
+    }
+    btn.addEventListener('click', ()=>{
+      if(selectedDefects.some(d=>d.name===name)){
+        selectedDefects = selectedDefects.filter(d=>d.name!==name);
+      } else {
+        selectedDefects.push({ name, pallets:1, cartons:0 });
+      }
+      renderDefectSuggestRow(); renderDefectQtyRows(); renderDefectPrintHint();
+    });
+    row.appendChild(btn);
+  });
+}
+
+function renderDefectQtyRows(){
+  const list = document.getElementById('defectQtyList');
+  if(!list) return;
+  list.innerHTML = '';
+  selectedDefects.forEach(d=>{
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex; align-items:center; gap:6px; background:var(--panel-2); border:1px solid var(--line); border-radius:9px; padding:6px 8px;';
+    const nm = document.createElement('span');
+    nm.style.cssText = 'flex:1; font-size:12.5px; font-weight:800;';
+    nm.textContent = d.name;
+    const box = document.createElement('div');
+    box.style.cssText = 'display:flex; align-items:center; gap:4px;';
+    const pLbl = document.createElement('span'); pLbl.style.cssText='font-size:11px; color:var(--muted);'; pLbl.textContent='بالتة';
+    const pIn = document.createElement('input'); pIn.type='number'; pIn.min='0'; pIn.value=String(d.pallets);
+    pIn.style.cssText='width:52px; padding:6px; text-align:center;';
+    pIn.addEventListener('input', ()=>{ d.pallets = Number(pIn.value)||0; renderDefectPrintHint(); });
+    const cLbl = document.createElement('span'); cLbl.style.cssText='font-size:11px; color:var(--muted);'; cLbl.textContent='كرتونة';
+    const cIn = document.createElement('input'); cIn.type='number'; cIn.min='0'; cIn.value=String(d.cartons);
+    cIn.style.cssText='width:58px; padding:6px; text-align:center;';
+    cIn.addEventListener('input', ()=>{ d.cartons = Number(cIn.value)||0; renderDefectPrintHint(); });
+    box.appendChild(pLbl); box.appendChild(pIn); box.appendChild(cLbl); box.appendChild(cIn);
+    wrap.appendChild(nm); wrap.appendChild(box);
+    list.appendChild(wrap);
+  });
+}
+
+function currentDefectLines(){
+  const size = palletSizeForCurrentLine();
+  return selectedDefects
+    .map(d=>{
+      const qty = formatQtyForPalletSize(d.pallets, d.cartons, size);
+      return qty ? `📌${qty} ${d.name}` : '';
+    })
+    .filter(Boolean);
+}
+
+function renderDefectPrintHint(){
+  const hint = document.getElementById('defectPrintHint');
+  if(!hint) return;
+  const lines = currentDefectLines();
+  if(!lines.length){ hint.style.display='none'; hint.textContent=''; return; }
+  hint.style.display = 'block';
+  hint.innerHTML = 'هيتكتب في الرسالة: <b></b>';
+  hint.querySelector('b').textContent = lines.join(' · ');
+}
+
+function renderDefectListSettings(){
+  const box = document.getElementById('defectListSettings');
+  if(!box) return;
+  box.innerHTML = '';
+  DEFECTS.forEach((name, idx)=>{
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex; align-items:center; gap:8px;';
+    const inp = document.createElement('input');
+    inp.type='text'; inp.value=name; inp.style.flex='1';
+    const del = document.createElement('button');
+    del.type='button'; del.className='btn btn-secondary'; del.textContent='✕';
+    del.style.cssText='width:auto; padding:8px 12px;';
+    del.addEventListener('click', ()=>{ DEFECTS.splice(idx,1); renderDefectListSettings(); });
+    row.appendChild(inp); row.appendChild(del);
+    box.appendChild(row);
+  });
+}
+document.getElementById('addDefectNameBtn').addEventListener('click', ()=>{
+  DEFECTS.push('');
+  renderDefectListSettings();
+  const box = document.getElementById('defectListSettings');
+  const lastInput = box.lastElementChild && box.lastElementChild.querySelector('input');
+  if(lastInput) lastInput.focus();
+});
+document.getElementById('saveDefectListBtn').addEventListener('click', async ()=>{
+  const box = document.getElementById('defectListSettings');
+  const names = [].slice.call(box.querySelectorAll('input[type=text]')).map(i=>i.value.trim()).filter(Boolean);
+  if(!names.length){ await showAlert('يرجى إدخال عيب واحد على الأقل'); return; }
+  DEFECTS = names;
+  await saveDefectList();
+  selectedDefects = selectedDefects.filter(d=>DEFECTS.includes(d.name));
+  renderDefectSuggestRow(); renderDefectQtyRows(); renderDefectPrintHint();
+  flash('copyFlashDefectList', '✅ تم حفظ قائمة العيوب');
+});
+
+(async function initDefectList(){
+  try{ await loadDefectList(); }catch(e){}
+  try{ renderDefectSuggestRow(); renderDefectQtyRows(); renderDefectPrintHint(); }catch(e){}
+})();
+
 // One tap builds "تم إيقاف {العدد اللي كتبته فوق} كرتونة {الطعم}" + "السبب" جاهزين،
 // فيفضل يكتب بس السبب نفسه. العدد بيتاخد من حقل "عدد الكراتين" مباشرة، فمفيش داعي
 // لكتابته مرتين. القائمة نفسها بتتغيّر مع تغيير الخط المستهدف فوق.
@@ -1263,7 +1420,7 @@ document.getElementById('saveBtn').addEventListener('click', async ()=>{
 
   const frozenCountRaw = document.getElementById('frozenCount').value.trim();
   const frozenCount = Number(frozenCountRaw)||0;
-  const bodyText = document.getElementById('reportText').value.trim();
+  let bodyText = document.getElementById('reportText').value.trim();
   const defectCounts = {
     A: Number(document.getElementById('defectA').value.trim())||0,
     B: Number(document.getElementById('defectB').value.trim())||0,
@@ -1275,6 +1432,14 @@ document.getElementById('saveBtn').addEventListener('click', async ()=>{
   if(frozenCountRaw && !Number.isInteger(frozenCount)){ await showAlert('عدد كراتين الفروزن يجب أن يكون رقمًا صحيحًا بدون كسور'); return; }
   if(!Number.isInteger(defectCounts.A) || !Number.isInteger(defectCounts.B) || !Number.isInteger(defectCounts.C)){ await showAlert('عدد الأكياس المعيبة يجب أن يكون رقمًا صحيحًا بدون كسور'); return; }
   if(!bodyText){ await showAlert('يرجى إدخال نص التقرير'); return; }
+
+  const defectsForEntry = selectedDefects
+    .map(d=>({ name:d.name, pallets:Math.max(0,Math.floor(Number(d.pallets)||0)), cartons:Math.max(0,Math.floor(Number(d.cartons)||0)) }))
+    .filter(d=>formatQtyForPalletSize(d.pallets, d.cartons, Number(getLine(lineSelect.value).pallet)||90));
+  const defectLines = defectsForEntry.map(d=>`📌${formatQtyForPalletSize(d.pallets, d.cartons, Number(getLine(lineSelect.value).pallet)||90)} ${d.name}`);
+  if(defectLines.length){
+    bodyText = (bodyText ? bodyText + '\n' : '') + defectLines.join('\n');
+  }
 
   saveBtn.disabled = true;
   const originalLabel = saveBtn.textContent;
