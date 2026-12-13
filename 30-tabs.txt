@@ -1245,13 +1245,11 @@
     }
   }
 
-  /* ---------------- hide the team-share card (asked for, for now) ---------------- */
+  /* ---------------- hide only the hotspot team-sync button (asked for) ---------------- */
   function removeShareCard(){
     try{
-      var b = $('copyAllBtn');
-      if(!b) return;
-      var card = b.closest ? b.closest('.card') : null;
-      if(card && card.parentNode) card.parentNode.removeChild(card);
+      var team = $('teamSyncBtn');
+      if(team) team.style.display = 'none';
     }catch(e){}
   }
 
