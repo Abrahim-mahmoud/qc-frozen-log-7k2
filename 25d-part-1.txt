@@ -349,12 +349,26 @@ function splitMergeBlocks(raw){
 // body with that header line removed either way: whoever wrote it already put a
 // header on it, and we add a fresh one back on save (see below), so leaving the
 // original in place would print the line name twice in the final shift report.
+function qcLineMatchesName(line, header){
+  const key = s => qcNormalizeArabic(s).replace(/\*/g,'').split(' ').filter(Boolean).sort().join(' ');
+  const h = key(header);
+  if(!h) return false;
+  const names = [line.label].concat(line.aliases||[]);
+  return names.some(n => key(n) === h);
+}
 function extractLineAndBody(block){
-  const match = block.match(/^\*([^*\n]+)\*[ \t]*\n+/);
-  if(!match) return { lineId: null, body: block };
-  const headerLabel = match[1].trim();
-  const found = LINES.find(l => l.label.trim() === headerLabel || (l.aliases||[]).some(a=>a.trim()===headerLabel));
-  return { lineId: found ? found.id : null, body: block.slice(match[0].length).trim() };
+  const lines = String(block).split('\n');
+  for(let i=0;i<Math.min(lines.length,2);i++){
+    const raw = lines[i].trim();
+    if(!raw) continue;
+    const header = raw.replace(/^\*+/,'').replace(/\*+$/,'').trim();
+    const found = LINES.find(l => qcLineMatchesName(l, header));
+    if(found){
+      const body = lines.slice(i+1).join('\n').trim();
+      return { lineId: found.id, body: body };
+    }
+  }
+  return { lineId: null, body: String(block).trim() };
 }
 
 document.getElementById('doMergeBtn').addEventListener('click', async ()=>{
@@ -716,7 +730,7 @@ function aggregateDefects(entryList, lineId){
   const totals = new Map();
   const order = [];
   const add = (defect, flavour, pallets, cartons)=>{
-    const name = String(defect||'').trim();
+    const name = qcDefectType(defect);
     if(!name) return;
     const fl = String(flavour||'').trim();
     const key = name+'||'+fl;
@@ -726,7 +740,7 @@ function aggregateDefects(entryList, lineId){
     t.cartons += Math.max(0, Math.floor(Number(cartons)||0));
   };
   entryList.forEach(en=>{
-    const stops = parseStopsFromText(en.rawText || '');
+    const stops = parseStopsFromText(en.rawText || '', en.frozenCount);
     if(stops.length){
       stops.forEach(s=>add(s.defect, s.flavour, 0, s.cartons));
       return;
@@ -793,12 +807,14 @@ document.getElementById('generateProdBtn').addEventListener('click', async ()=>{
 
     const box = document.getElementById('prodPreviewBox');
     box.style.display = 'block';
-    box.textContent = txt;
+    box.value = txt;
+    const editHint = document.getElementById('prodEditHint');
+    if(editHint) editHint.style.display = 'block';
 
     const manualBtn = document.getElementById('manualCopyProd');
     manualBtn.style.display = 'block';
     manualBtn.onclick = async ()=>{
-      const ok = await copyText(txt);
+      const ok = await copyText(box.value);
       flash('copyFlash3', ok ? '✅ تم النسخ' : '⚠️ يرجى تحديد النص من المربع ونسخه يدويًا');
     };
 
