@@ -372,6 +372,7 @@ document.getElementById('doMergeBtn').addEventListener('click', async ()=>{
       frozenCount,
       text: buildEntryText(line.label, body, null, lNumber),
       rawText: body,
+      defects: parseDefectLines(body),
       lineId: finalLineId,
       lNumber,
       period,
@@ -708,7 +709,8 @@ function aggregateDefects(entryList, lineId){
   const size = Number(getLine(lineId).pallet)||90;
   const totals = new Map();
   entryList.forEach(en=>{
-    (en.defects||[]).forEach(d=>{
+    const stored = (en.defects && en.defects.length) ? en.defects : parseDefectLines(en.rawText || '');
+    stored.forEach(d=>{
       if(!d || !d.name) return;
       const cur = totals.get(d.name) || { pallets:0, cartons:0 };
       cur.pallets += Math.max(0, Math.floor(Number(d.pallets)||0));
