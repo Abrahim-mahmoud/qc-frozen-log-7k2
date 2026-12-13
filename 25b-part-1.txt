@@ -360,7 +360,6 @@ input:disabled, select:disabled{opacity:.75; cursor:not-allowed; -webkit-text-fi
         <button class="btn btn-secondary small-icon-btn" id="copyAllBtn"><span class="small-icon">📋</span> نسخ كل تقارير الوردية</button>
         <button class="btn btn-secondary small-icon-btn" id="showMergeBtn"><span class="small-icon">⬇️</span> لصق ودمج من واتساب</button>
       </div>
-      <button class="btn btn-secondary small-icon-btn" id="teamSyncBtn" style="margin-top:8px;"><span class="small-icon">📡</span> مزامنة الفريق (هوتسبوت)</button>
       <div class="copy-flash" id="copyFlashAll"></div>
       <div id="mergeBox" style="display:none; margin-top:10px;">
         <label>الصق تقارير الزميل هنا (يمكن لصق رسائل واتساب متتالية كما هي، وستُحذف الإضافات الخاصة بواتساب مثل الاسم والتاريخ والوقت تلقائيًا)</label>

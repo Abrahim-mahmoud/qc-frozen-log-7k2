@@ -289,7 +289,7 @@ document.getElementById('copyAllBtn').addEventListener('click', async ()=>{
   if(entries.length===0){ await showAlert('لا توجد تقارير في السجل لنسخها'); return; }
   const visible = getVisibleLogEntries();
   if(visible.length===0){ await showAlert('لا توجد تقارير مطابقة للفلتر/البحث الحالي لنسخها'); return; }
-  const blob = visible.map(en=>en.text).join('\n'+SHORT_DIVIDER+'\n');
+  const blob = visible.map(en=>en.text).join('\n\n'+SHORT_DIVIDER+'\n\n');
   const ok = await copyText(blob);
   const isFiltered = visible.length !== entries.length;
   const msg = isFiltered ? `✅ تم نسخ ${visible.length} تقرير (حسب الفلتر/البحث الحالي)` : '✅ تم نسخ جميع التقارير';
@@ -333,7 +333,13 @@ function splitMergeBlocks(raw){
   if(hasWaHeader){
     return raw.split(WHATSAPP_HEADER_RE).map(b=>b.trim()).filter(Boolean);
   }
-  return raw.split(/[━_\-]{5,}/).map(b=>b.trim()).filter(Boolean);
+  // Only the app's own divider counts as a separator. A report's body may
+  // contain runs of underscores (the pack-weight line in a Kresco report), so
+  // splitting on any 5+ dashes used to cut one report into two.
+  if(/^[━]{5,}\s*$/m.test(raw)){
+    return raw.split(/^[━]{5,}\s*$/m).map(b=>b.trim()).filter(Boolean);
+  }
+  return [raw.trim()].filter(Boolean);
 }
 
 // Reads a block's first line as a header if it's wrapped in a single pair of
@@ -708,23 +714,32 @@ document.getElementById('prodLSelect').addEventListener('change', updateProdStat
 function aggregateDefects(entryList, lineId){
   const size = Number(getLine(lineId).pallet)||90;
   const totals = new Map();
+  const order = [];
+  const add = (defect, flavour, pallets, cartons)=>{
+    const name = String(defect||'').trim();
+    if(!name) return;
+    const fl = String(flavour||'').trim();
+    const key = name+'||'+fl;
+    if(!totals.has(key)){ totals.set(key, { defect:name, flavour:fl, pallets:0, cartons:0 }); order.push(key); }
+    const t = totals.get(key);
+    t.pallets += Math.max(0, Math.floor(Number(pallets)||0));
+    t.cartons += Math.max(0, Math.floor(Number(cartons)||0));
+  };
   entryList.forEach(en=>{
+    const stops = parseStopsFromText(en.rawText || '');
+    if(stops.length){
+      stops.forEach(s=>add(s.defect, s.flavour, 0, s.cartons));
+      return;
+    }
     const stored = (en.defects && en.defects.length) ? en.defects : parseDefectLines(en.rawText || '');
-    stored.forEach(d=>{
-      if(!d || !d.name) return;
-      const cur = totals.get(d.name) || { pallets:0, cartons:0 };
-      cur.pallets += Math.max(0, Math.floor(Number(d.pallets)||0));
-      cur.cartons += Math.max(0, Math.floor(Number(d.cartons)||0));
-      totals.set(d.name, cur);
-    });
+    stored.forEach(x=>add(x.name, x.flavour||'', x.pallets||0, x.cartons||0));
   });
   const out = [];
-  const push = (name, t)=>{
+  order.forEach(k=>{
+    const t = totals.get(k);
     const qty = formatQtyForPalletSize(t.pallets, t.cartons, size);
-    if(qty) out.push({ name, qty });
-  };
-  DEFECTS.forEach(name=>{ const t = totals.get(name); if(t) push(name, t); });
-  totals.forEach((t, name)=>{ if(!DEFECTS.includes(name)) push(name, t); });
+    if(qty) out.push({ name: t.defect, flavour: t.flavour, qty });
+  });
   return out;
 }
 
@@ -773,7 +788,7 @@ document.getElementById('generateProdBtn').addEventListener('click', async ()=>{
     const defectAgg = aggregateDefects(filteredEntries, lineId);
     let txt = `*${lineUpper}*\nProductivity:${production}  MB\nFrozen: ${frozenTotal}MB (${pct}%)`;
     if(defectAgg.length){
-      txt += '\nتفصيل العيوب\n' + defectAgg.map(d=>`📌${d.qty} ${d.name}`).join('\n');
+      txt += '\nتفاصيل العيوب\n' + defectAgg.map(d=>`📌${d.qty} ${d.name}${d.flavour ? ' طعم '+d.flavour : ''}`).join('\n');
     }
 
     const box = document.getElementById('prodPreviewBox');
