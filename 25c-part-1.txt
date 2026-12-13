@@ -1249,18 +1249,52 @@ function palletSizeForCurrentLine(){ return Number(getLine(lineSelect.value).pal
 // paste/merge, or that were saved before defects were recorded, carry the pins
 // in the text only; this lets the productivity total count them too. Accepts
 // بالتة / بالتة و N كرتونة / N بالته / N كرتونة (and the older بالته spelling).
-function parseDefectLines(text){
+// Reads the stops written in a report's narrative:
+//   تم ايقاف 105 كرتونة طعم جبنة
+//   السبب
+//   لحام عرضي مفتوح
+// Each "تم ايقاف" line opens a stop; the line after its "السبب" is that stop's
+// defect. Returns [{cartons, flavour, defect}].
+function parseStopsFromText(text){
   const out = [];
   if(!text) return out;
   const src = (typeof normalizeDigits === 'function') ? normalizeDigits(String(text)) : String(text);
+  const lines = src.split('\n').map(l=>l.trim());
+  let pending = null;
+  for(let i=0;i<lines.length;i++){
+    const line = lines[i];
+    const m = line.match(/^تم\s+[اإ]?يقاف\s+(\d+)\s*كرتون[ةه]?\s*(?:طعم\s*)?(.+)$/);
+    if(m){
+      pending = { cartons: Number(m[1])||0, flavour: (m[2]||'').trim(), defect: '' };
+      out.push(pending);
+      continue;
+    }
+    if(pending && /^السبب\s*:?$/.test(line)){
+      let j = i+1;
+      while(j < lines.length && !lines[j]) j++;
+      if(j < lines.length){ pending.defect = lines[j].trim(); i = j; }
+    }
+  }
+  return out.filter(s=>s.cartons > 0);
+}
+
+function parseDefectLines(text){
+  const out = [];
+  if(!text) return out;
+  let src = (typeof normalizeDigits === 'function') ? normalizeDigits(String(text)) : String(text);
+  src = src.replace(/بالتتين/g, '2 بالتة').replace(/كرتونتين/g, '2 كرتونة');
+  src = src.replace(/(\d)\s*(بالت[ةه])/g, '$1 بالتة');
+  src = src.replace(/(\d)\s*(كرتون[ةه])/g, '$1 كرتونة');
+  src = src.replace(/(بالت[ةه])\s*(\d+)(?!\s*(?:بالت[ةه]|كرتون[ةه]))/g, '$2 بالتة');
+  src = src.replace(/(كرتون[ةه])\s*(\d+)(?!\s*(?:بالت[ةه]|كرتون[ةه]))/g, '$2 كرتونة');
   src.split('\n').forEach(line=>{
     const m = line.match(/📌\s*(.+)$/);
     if(!m) return;
     const rest = m[1].trim();
     let pallets = 0, cartons = 0, name = '', mm = null;
-    if((mm = rest.match(/^(\d+)\s*بالت[ةه]\s*و\s*(\d+)\s*كرتون[ةه]\s+(.+)$/))){
+    if((mm = rest.match(/^(\d+)\s*بالت[ةه]\s*(?:و\s*)?(\d+)\s*كرتون[ةه]\s+(.+)$/))){
       pallets = Number(mm[1]); cartons = Number(mm[2]); name = mm[3].trim();
-    } else if((mm = rest.match(/^بالت[ةه]\s*و\s*(\d+)\s*كرتون[ةه]\s+(.+)$/))){
+    } else if((mm = rest.match(/^بالت[ةه]\s*(?:و\s*)?(\d+)\s*كرتون[ةه]\s+(.+)$/))){
       pallets = 1; cartons = Number(mm[1]); name = mm[2].trim();
     } else if((mm = rest.match(/^(\d+)\s*بالت[ةه]\s+(.+)$/))){
       pallets = Number(mm[1]); name = mm[2].trim();
@@ -1348,7 +1382,7 @@ function renderDefectPrintHint(){
   const lines = currentDefectLines();
   if(!lines.length){ hint.style.display='none'; hint.textContent=''; return; }
   hint.style.display = 'block';
-  hint.innerHTML = 'هيتكتب في الرسالة: <b></b>';
+  hint.innerHTML = 'هيتظهر في رسالة الإنتاجية: <b></b>';
   hint.querySelector('b').textContent = lines.join(' · ');
 }
 
@@ -1468,11 +1502,6 @@ document.getElementById('saveBtn').addEventListener('click', async ()=>{
   const defectsForEntry = selectedDefects
     .map(d=>({ name:d.name, pallets:Math.max(0,Math.floor(Number(d.pallets)||0)), cartons:Math.max(0,Math.floor(Number(d.cartons)||0)) }))
     .filter(d=>formatQtyForPalletSize(d.pallets, d.cartons, Number(getLine(lineSelect.value).pallet)||90));
-  const defectLines = defectsForEntry.map(d=>`📌${formatQtyForPalletSize(d.pallets, d.cartons, Number(getLine(lineSelect.value).pallet)||90)} ${d.name}`);
-  if(defectLines.length){
-    bodyText = (bodyText ? bodyText + '\n' : '') + defectLines.join('\n');
-  }
-
   saveBtn.disabled = true;
   const originalLabel = saveBtn.textContent;
   saveBtn.textContent = '⏳ جاري الحفظ...';
