@@ -476,8 +476,9 @@ input:disabled, select:disabled{opacity:.75; cursor:not-allowed; -webkit-text-fi
 
       <button class="btn btn-approved" id="generateProdBtn">📋 توليد التقرير ونسخه</button>
       <div class="copy-flash" id="copyFlash3"></div>
-      <div class="preview" id="prodPreviewBox" style="display:none;"></div>
-      <button class="btn btn-secondary" id="manualCopyProd" style="display:none;">📋 نسخ يدوي (في حال تعذّر النسخ التلقائي)</button>
+      <textarea id="prodPreviewBox" rows="10" style="display:none; width:100%; white-space:pre-wrap; font-family:monospace; font-size:12px; line-height:1.7; background:var(--panel-2); border:1px solid var(--line); border-radius:9px; padding:10px; color:var(--text); resize:vertical;"></textarea>
+      <div class="hint" id="prodEditHint" style="display:none; margin-top:6px;">تقدر تعدل النص قبل النسخ — النسخ بياخد اللي مكتوب في المربع</div>
+      <button class="btn btn-secondary" id="manualCopyProd" style="display:none;">📋 نسخ النص المعدّل</button>
     </div>
   </div>
 

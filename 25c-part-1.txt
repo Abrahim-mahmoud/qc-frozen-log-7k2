@@ -1255,27 +1255,67 @@ function palletSizeForCurrentLine(){ return Number(getLine(lineSelect.value).pal
 //   لحام عرضي مفتوح
 // Each "تم ايقاف" line opens a stop; the line after its "السبب" is that stop's
 // defect. Returns [{cartons, flavour, defect}].
-function parseStopsFromText(text){
+function qcNormalizeArabic(s){
+  return String(s==null?'':s)
+    .replace(/[\u064B-\u0652\u0670\u0640]/g,'')
+    .replace(/[أإآٱ]/g,'ا')
+    .replace(/ى/g,'ي')
+    .replace(/ة/g,'ه')
+    .replace(/[٠-٩]/g, d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/\s+/g,' ')
+    .trim();
+}
+function qcCleanDefectLine(line){
+  return String(line==null?'':line).replace(/^[\*\s]+/,'').replace(/[\*\s]+$/,'').trim();
+}
+// The defect type: the defect line without its own carton count, so
+// "نقص اعداد 4 في كرتونه" and "نقص اعداد 2 في كرتونه" are the same defect and
+// their quantities add up in one line.
+function qcDefectType(text){
+  let s = String(text==null?'':text).trim();
+  s = s.replace(/\s*\d+\s*(?:في\s*)?كرتون[ةه]\s*$/,'').trim();
+  s = s.replace(/\s*[-–—:]\s*$/,'').trim();
+  return s;
+}
+function qcCleanFlavour(rest){
+  let s = String(rest==null?'':rest).replace(/^[\*\s]+/,'').replace(/[\*\s]+$/,'').trim();
+  s = s.replace(/^طعم\s+/,'').trim();
+  const words = s.split(/\s+/).filter(Boolean);
+  if(words.length > 1 && /^(كريسكو|كريسكو|لاين|خط)$/.test(words[0])) s = words.slice(1).join(' ');
+  return s;
+}
+// Reads the stops written in a report's narrative. Two shapes are in use:
+//   تم ايقاف 105 كرتونة طعم جبنة / السبب / لحام عرضي مفتوح
+//   تم إيقاف 105 كرتونه كريسكو صلصه مكسيكي / العيوب / نقص اعداد 4 في كرتونه
+// A report may also carry only the marker (no "تم ايقاف" line); its quantity
+// then comes from the report's own carton count.
+function parseStopsFromText(text, fallbackCartons){
   const out = [];
   if(!text) return out;
-  const src = (typeof normalizeDigits === 'function') ? normalizeDigits(String(text)) : String(text);
+  const src = normalizeDigits(String(text));
   const lines = src.split('\n').map(l=>l.trim());
-  let pending = null;
+  let cur = null;
   for(let i=0;i<lines.length;i++){
     const line = lines[i];
-    const m = line.match(/^تم\s+[اإ]?يقاف\s+(\d+)\s*كرتون[ةه]?\s*(?:طعم\s*)?(.+)$/);
+    const m = line.match(/^تم\s+[اإ]?يقاف\s+(\d+)\s*كرتون[ةه]?\s*(.*)$/);
     if(m){
-      pending = { cartons: Number(m[1])||0, flavour: (m[2]||'').trim(), defect: '' };
-      out.push(pending);
+      cur = { cartons: Number(m[1])||0, flavour: qcCleanFlavour(m[2]), defect: '' };
+      out.push(cur);
       continue;
     }
-    if(pending && /^السبب\s*:?$/.test(line)){
+    if(/^[\*\s]*(?:السبب|العيوب|الاسباب|الأسباب)[\*\s]*:?[\*\s]*$/.test(line)){
       let j = i+1;
       while(j < lines.length && !lines[j]) j++;
-      if(j < lines.length){ pending.defect = lines[j].trim(); i = j; }
+      if(j < lines.length){
+        const defect = qcCleanDefectLine(lines[j]);
+        if(cur && !cur.defect){ cur.defect = defect; }
+        else { cur = { cartons: 0, flavour: '', defect }; out.push(cur); }
+        i = j;
+      }
     }
   }
-  return out.filter(s=>s.cartons > 0);
+  out.forEach(s=>{ if(!s.cartons) s.cartons = Math.max(0, Math.floor(Number(fallbackCartons)||0)); });
+  return out.filter(s=>s.cartons > 0 && s.defect);
 }
 
 function parseDefectLines(text){
