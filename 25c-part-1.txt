@@ -563,6 +563,50 @@ function periodLabel(period){
 }
 function autoDateString(){ return formatArDate(new Date()); }
 
+// ---------- REMEMBERED DEFAULTS (shift + flavour per line) ----------
+// The shift and the flavour the person last used stay the defaults for the rest
+// of the week, so the report screen opens on yesterday's choices. The week
+// starts on Saturday: on the first open of a new week the memory is ignored, so
+// the shift goes back to the clock guess and the flavour to the line's default.
+const DEFAULTS_KEY = 'last-defaults-v1';
+function currentWeekKey(date){
+  const d = new Date(date || Date.now());
+  d.setHours(0,0,0,0);
+  const diff = (d.getDay() + 1) % 7; // Saturday is the first day of the week
+  d.setDate(d.getDate() - diff);
+  return d.toDateString();
+}
+function shiftPeriodBaseDate(){
+  try{ return getShiftPeriod().baseDate; }catch(e){ return new Date(); }
+}
+let rememberedDefaults = { weekKey:'', shift:'', flavours:{} };
+async function loadRememberedDefaults(){
+  const raw = await storageGet(DEFAULTS_KEY);
+  try{ rememberedDefaults = raw ? JSON.parse(raw) : null; }catch(e){ rememberedDefaults = null; }
+  if(!rememberedDefaults || typeof rememberedDefaults!=='object') rememberedDefaults = { weekKey:'', shift:'', flavours:{} };
+  if(!rememberedDefaults.flavours || typeof rememberedDefaults.flavours!=='object') rememberedDefaults.flavours = {};
+  return rememberedDefaults;
+}
+function defaultsAreCurrent(){
+  return !!(rememberedDefaults && rememberedDefaults.weekKey === currentWeekKey(shiftPeriodBaseDate()));
+}
+function rememberedShiftValue(){ return defaultsAreCurrent() ? (rememberedDefaults.shift || '') : ''; }
+function rememberedFlavourValue(lineId){
+  if(!defaultsAreCurrent()) return '';
+  return rememberedDefaults.flavours[lineId] || '';
+}
+function saveRememberedDefaults(patch){
+  const wk = currentWeekKey(shiftPeriodBaseDate());
+  if(!defaultsAreCurrent()) rememberedDefaults = { weekKey: wk, shift:'', flavours:{} };
+  rememberedDefaults.weekKey = wk;
+  if(patch && patch.shift) rememberedDefaults.shift = patch.shift;
+  if(patch && patch.lineId && patch.flavour) rememberedDefaults.flavours[patch.lineId] = patch.flavour;
+  try{
+    const p = storageSet(DEFAULTS_KEY, JSON.stringify(rememberedDefaults));
+    if(p && p.catch) p.catch(()=>{});
+  }catch(e){}
+}
+
 // The shift & date fields are fully automatic: they lock to the period of the
 // FIRST frozen report already in the current log (8am–8pm = first shift, the rest
 // = second shift, counted on the day the shift started — see getShiftPeriod above),
@@ -574,6 +618,13 @@ function getEffectiveShiftPeriod(){
 }
 function syncShiftAutoFields(){
   if(shiftManuallyOverridden) return; // a manual choice always wins until the next new shift
+  const hasLog = entries.length>0 && !!entries[0].period;
+  const remembered = hasLog ? '' : rememberedShiftValue();
+  if(remembered){
+    document.getElementById('shiftName').value = remembered;
+    document.getElementById('reportDate').value = computeManualShiftDate(remembered);
+    return;
+  }
   const period = getEffectiveShiftPeriod();
   document.getElementById('shiftName').value = period.shiftNum===2 ? 'الثانية' : 'الأولى';
   document.getElementById('reportDate').value = formatArDate(new Date(period.dateKey));
@@ -594,6 +645,7 @@ function computeManualShiftDate(shiftValue){
 document.getElementById('shiftName').addEventListener('change', function(){
   shiftManuallyOverridden = true;
   document.getElementById('reportDate').value = computeManualShiftDate(this.value);
+  saveRememberedDefaults({ shift: this.value });
 });
 // Not called here directly: `entries` isn't loaded from storage yet at this point
 // in the script — updateShiftStats() (called once loadEntries() finishes, and
@@ -818,14 +870,24 @@ function addFlavorRow(flavor, production, palletSize){
   div.appendChild(flavorSel); div.appendChild(prodInput); div.appendChild(palletWrap);
   document.getElementById('flavorProdList').appendChild(div);
 
-  flavorSel.addEventListener('change', updateShiftStats);
+  flavorSel.addEventListener('change', ()=>{
+    // only the first flavour row is the line's default; extra rows are one-off
+    if(document.querySelector('#flavorProdList > div') === div){
+      saveRememberedDefaults({ lineId: getLine(shiftLineSelect.value).id, flavour: flavorSel.value });
+    }
+    updateShiftStats();
+  });
   prodInput.addEventListener('input', updateShiftStats);
   palletInput.addEventListener('input', updateShiftStats);
 }
 function resetFlavorRows(){
   document.getElementById('flavorProdList').innerHTML = '';
   const line = getLine(shiftLineSelect.value);
-  addFlavorRow(line.defaultFlavor || line.flavors[0], '', line.pallet);
+  const remembered = rememberedFlavourValue(line.id);
+  const pick = (remembered && line.flavors.indexOf(remembered) >= 0)
+    ? remembered
+    : (line.defaultFlavor || line.flavors[0]);
+  addFlavorRow(pick, '', line.pallet);
 }
 document.getElementById('addFlavorRow').addEventListener('click', ()=>addFlavorRow());
 function getFlavorRows(){
