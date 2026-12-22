@@ -917,7 +917,18 @@
     div.appendChild(fsel); div.appendChild(prod); div.appendChild(wrap);
     box.appendChild(div);
 
-    fsel.addEventListener('change', function(){ try{ updateShiftStats(); }catch(e){} });
+    fsel.addEventListener('change', function(){
+      // the first row is the line's default flavour: remember it for the week
+      try{
+        var box2 = $('flavorProdList');
+        if(box2 && box2.firstElementChild === div && typeof saveRememberedDefaults === 'function'){
+          var sel2 = $('shiftLineSelect');
+          var l2 = lineForId(sel2 ? sel2.value : '');
+          if(l2) saveRememberedDefaults({ lineId: l2.id, flavour: fsel.value });
+        }
+      }catch(e){}
+      try{ updateShiftStats(); }catch(e){}
+    });
     prod.addEventListener('input', function(){ try{ updateShiftStats(); }catch(e){} });
     pal.addEventListener('input', function(){ try{ updateShiftStats(); }catch(e){} });
   }
@@ -929,7 +940,12 @@
     var line = lineForId(sel ? sel.value : '');
     if(!line) return;
     var flavors = flavorsForLine(line.id, shiftLs());
-    qcAddFlavorRow(flavors.length ? flavors[0] : '', '', line.pallet);
+    // last flavour used on this line (this week) wins over the line's default
+    var remembered = (typeof rememberedFlavourValue === 'function') ? rememberedFlavourValue(line.id) : '';
+    var pick = (remembered && flavors.indexOf(remembered) >= 0)
+      ? remembered
+      : (flavors.length ? flavors[0] : '');
+    qcAddFlavorRow(pick, '', line.pallet);
   }
 
   /* ---- report tab: quick-insert row reads the right list ---- */
