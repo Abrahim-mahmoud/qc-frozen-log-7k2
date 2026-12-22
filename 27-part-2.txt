@@ -932,6 +932,7 @@ document.getElementById('krescoCompareLSelect').addEventListener('change', rende
     ['loadKrescoConfig', () => loadKrescoConfig()],
     ['loadKrescoRounds', () => loadKrescoRounds()],
     ['renderKrescoLPicker', () => renderKrescoLPicker()],
+    ['loadRememberedDefaults', () => loadRememberedDefaults()],
     ['resetFlavorRows', () => resetFlavorRows()],
     ['updateShiftStats', () => updateShiftStats()],
     ['updateProdStats', () => updateProdStats()],
