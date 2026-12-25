@@ -131,7 +131,9 @@ function isKrescoLineId(id){ return id==='kresco-ground' || id==='kresco-new' ||
 // upper or lower case, with or without a space. Returns null if absent;
 // never guesses.
 function extractLNumber(text){
-  const match = text.match(/\bL\s*-?\s*(\d{1,2})\b/i);
+  const t = String(text==null?'':text);
+  // Three shapes are in use in pasted reports: "L8", "Line: 9" and "Line.11".
+  const match = t.match(/\bL\s*-?\s*(\d{1,2})\b/i) || t.match(/\bLine\s*[.:\-]?\s*(\d{1,2})\b/i);
   return match ? Number(match[1]) : null;
 }
 
@@ -1341,6 +1343,8 @@ function qcDefectType(text){
 }
 function qcCleanFlavour(rest){
   let s = String(rest==null?'':rest).replace(/^[\*\s]+/,'').replace(/[\*\s]+$/,'').trim();
+  // a report may end its "تم ايقاف" line with the marker itself
+  s = s.replace(/[\s.:،\-]*(?:السبب|الاسباب|الأسباب|العيوب)[\s.:،\-]*$/,'').trim();
   s = s.replace(/^طعم\s+/,'').trim();
   const words = s.split(/\s+/).filter(Boolean);
   if(words.length > 1 && /^(كريسكو|كريسكو|لاين|خط)$/.test(words[0])) s = words.slice(1).join(' ');
@@ -1356,25 +1360,45 @@ function parseStopsFromText(text, fallbackCartons){
   if(!text) return out;
   const src = normalizeDigits(String(text));
   const lines = src.split('\n').map(l=>l.trim());
+  // A marker can sit alone on its line, carry the defect on the same line
+  // ("السبب. كارتون بدون تاريخ"), or close the "تم ايقاف" line with the defect
+  // on the next one ("... شطه وليمون السبب").
+  const MARK_LINE = /^[\*\s]*(السبب|العيوب|الاسباب|الأسباب)\s*[.:\-]?\s*(.*)$/;
+  const MARK_TAIL = /^(.+?)[\s.:\-]*(السبب|العيوب|الاسباب|الأسباب)\s*[.:\-]?$/;
+  const ROOT = /الجزري|الجذري/;
+  const nextNonEmpty = (from)=>{
+    let j = from;
+    while(j < lines.length && !lines[j]) j++;
+    return j < lines.length ? { text: qcCleanDefectLine(lines[j]), idx: j } : null;
+  };
   let cur = null;
   for(let i=0;i<lines.length;i++){
     const line = lines[i];
-    const m = line.match(/^تم\s+[اإ]?يقاف\s+(\d+)\s*كرتون[ةه]?\s*(.*)$/);
+    const m = line.match(/تم\s+[اإ]?يقاف\s+(\d+)\s*كرتون[ةه]?\s*(.*)$/);
     if(m){
       cur = { cartons: Number(m[1])||0, flavour: qcCleanFlavour(m[2]), defect: '' };
       out.push(cur);
+      if(/[\s.:\-]*(?:السبب|الاسباب|الأسباب|العيوب)\s*[.:\-]?$/.test(m[2]||'')){
+        const nx = nextNonEmpty(i+1);
+        if(nx){ cur.defect = nx.text; i = nx.idx; }
+      }
       continue;
     }
-    if(/^[\*\s]*(?:السبب|العيوب|الاسباب|الأسباب)[\*\s]*:?[\*\s]*$/.test(line)){
-      let j = i+1;
-      while(j < lines.length && !lines[j]) j++;
-      if(j < lines.length){
-        const defect = qcCleanDefectLine(lines[j]);
-        if(cur && !cur.defect){ cur.defect = defect; }
-        else { cur = { cartons: 0, flavour: '', defect }; out.push(cur); }
-        i = j;
-      }
+    let rest = null;
+    const mk = line.match(MARK_LINE);
+    if(mk){ rest = (mk[2]||'').trim(); }
+    else if(MARK_TAIL.test(line)){ rest = ''; }
+    if(rest === null) continue;
+    const isRoot = ROOT.test(rest);
+    let defectText = rest.replace(/^(الجزري|الجذري)\s*[.:\-]?\s*/,'').trim();
+    if(!defectText){
+      const nx = nextNonEmpty(i+1);
+      if(nx){ defectText = nx.text; i = nx.idx; }
     }
+    if(isRoot) continue; // the root cause is its own line, never the defect
+    if(!defectText) continue;
+    if(cur && !cur.defect){ cur.defect = defectText; }
+    else { cur = { cartons: 0, flavour: '', defect: defectText }; out.push(cur); }
   }
   out.forEach(s=>{ if(!s.cartons) s.cartons = Math.max(0, Math.floor(Number(fallbackCartons)||0)); });
   return out.filter(s=>s.cartons > 0 && s.defect);
