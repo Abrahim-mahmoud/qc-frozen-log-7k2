@@ -311,7 +311,7 @@ function normalizeDigits(str){
 // contact name, so both cases are stripped the same way. Also matches the Arabic-
 // WhatsApp format, which differs in three ways: Arabic-Indic digits (٠-٩), no comma
 // between date and time, and ص/م instead of am/pm.
-const WHATSAPP_HEADER_RE = /\[[\d٠-٩]{1,2}\/[\d٠-٩]{1,2}(?:\/[\d٠-٩]{2,4})?,?\s*[\d٠-٩]{1,2}:[\d٠-٩]{2}\s*(?:am|pm|AM|PM|ص|م)?\]\s*[^:\n]+:\s*/g;
+const WHATSAPP_HEADER_RE = /\[[\d٠-٩]{1,2}\/[\d٠-٩]{1,2}(?:\/[\d٠-٩]{2,4})?[,،]?\s*[\d٠-٩]{1,2}:[\d٠-٩]{2}\s*(?:am|pm|AM|PM|ص|م)?\]\s*[^:\n]+:\s*/g;
 
 // Arabic WhatsApp also wraps the date and phone number in invisible bidi control
 // characters (for correct right-to-left rendering) that would otherwise sit inside
@@ -321,8 +321,54 @@ function stripBidiControlChars(text){
   return text.replace(/[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]/g, '');
 }
 
+function qcIsReportBlock(b){
+  return /تم\s+[اإ]?يقاف/.test(b) || /\d+\s*كرتون/.test(b);
+}
+// The floor can be written as "Kresco Third floor", "صاله كريسكو الثالث" or
+// "*صاله كريسكو الدور الثالث*"; the words صاله / الدور are noise and are dropped
+// before the name is compared with a line's label and aliases.
+const QC_FLOOR_FILLER = ['صاله','صالة','هول','قاعه','قاعة','الدور','دور'];
+function qcNameKey(text){
+  return qcNormalizeArabic(String(text==null?'':text).replace(/\*/g,''))
+    .replace(/[.،:؛]+$/,'').trim().toLowerCase()
+    .split(' ').filter(Boolean)
+    .filter(w=>QC_FLOOR_FILLER.indexOf(w) < 0)
+    .sort().join(' ');
+}
+function qcLineIdFromText(text){
+  const key = qcNameKey(text);
+  if(!key) return null;
+  const found = LINES.find(l => [l.label].concat(l.aliases||[]).some(n => qcNameKey(n) === key));
+  return found ? found.id : null;
+}
+function qcLineIdInFirstLines(body, count){
+  const lines = String(body||'').split('\n');
+  for(let i=0;i<Math.min(lines.length, count||3);i++){
+    const id = qcLineIdFromText(lines[i]);
+    if(id) return id;
+  }
+  return null;
+}
+// A pasted block often ends with a line that is not part of the report — a
+// remark typed after the last field ("اخر نسخة من التطبيق ..."). Only a run of
+// lines that sits AFTER the last recognised field line is dropped, and never
+// when a السبب marker follows it (that is the defect, not a note).
+function qcTrimTrailingNote(body){
+  const lines = String(body||'').split('\n').map(l=>l.trim());
+  const bare = l => String(l||'').replace(/^\*+|\*+$/g,'').trim();
+  const isField = l => /^(?:QDI|Line|L\s*-?\s*\d|Mc\s*\d|وزن|مواصف|تم\s+[اإ]?يقاف)/i.test(bare(l)) || /^\d+\s*كرتون/.test(bare(l));
+  const isMarker = l => /^[\*\s]*(السبب|الاسباب|الأسباب|العيوب)(\s|[.:\-]|$)/.test(l);
+  let lastField = -1;
+  for(let i=0;i<lines.length;i++){ if(isField(lines[i])) lastField = i; }
+  if(lastField < 0 || lastField === lines.length-1) return lines.join('\n');
+  for(let i=lastField+1;i<lines.length;i++){
+    if(isMarker(lines[i]) || isField(lines[i])) return lines.join('\n');
+  }
+  return lines.slice(0, lastField+1).join('\n');
+}
 function splitMergeBlocks(raw){
   raw = stripBidiControlChars(raw);
+  let parts;
   // Fix #2: previously this only stripped the WhatsApp header when 2+ consecutive
   // messages were pasted (waParts.length > 1). Pasting a single WhatsApp message —
   // the far more common case — left the "[date, time] name/number: " prefix stuck
@@ -331,15 +377,43 @@ function splitMergeBlocks(raw){
   const hasWaHeader = WHATSAPP_HEADER_RE.test(raw);
   WHATSAPP_HEADER_RE.lastIndex = 0; // reset — the regex has the /g flag, and .test() advances lastIndex
   if(hasWaHeader){
-    return raw.split(WHATSAPP_HEADER_RE).map(b=>b.trim()).filter(Boolean);
+    parts = raw.split(WHATSAPP_HEADER_RE);
+  } else if(/^[━]{5,}\s*$/m.test(raw)){
+    // Only the app's own divider counts as a separator. A report's body may
+    // contain runs of underscores (the pack-weight line in a Kresco report), so
+    // splitting on any 5+ dashes used to cut one report into two.
+    parts = raw.split(/^[━]{5,}\s*$/m);
+  } else {
+    parts = [raw];
   }
-  // Only the app's own divider counts as a separator. A report's body may
-  // contain runs of underscores (the pack-weight line in a Kresco report), so
-  // splitting on any 5+ dashes used to cut one report into two.
-  if(/^[━]{5,}\s*$/m.test(raw)){
-    return raw.split(/^[━]{5,}\s*$/m).map(b=>b.trim()).filter(Boolean);
-  }
-  return [raw.trim()].filter(Boolean);
+  parts = parts.map(b=>b.trim()).filter(Boolean);
+
+  // A floor header is written ABOVE the message it belongs to, so a block that
+  // ends with one is really carrying the next message's header: move it there.
+  // A block that is only a header is not a report of its own.
+  const out = [];
+  let carry = '';
+  parts.forEach(part=>{
+    const lines = part.split('\n').map(l=>l.trim());
+    while(lines.length > 1){
+      const last = lines[lines.length-1];
+      if(last && qcLineIdFromText(last) && !qcIsReportBlock(last)){ carry = last; lines.pop(); }
+      else break;
+    }
+    let body = lines.join('\n').trim();
+    if(!body) return;
+    if(!qcIsReportBlock(body)){
+      // header/title only: keep the floor for whatever report comes next
+      const id = qcLineIdInFirstLines(body, 1);
+      if(id) carry = body.split('\n')[0].trim();
+      return;
+    }
+    if(carry && !qcLineIdInFirstLines(body, 3)){ body = carry + '\n' + body; }
+    carry = '';
+    out.push(qcTrimTrailingNote(body));
+  });
+  if(out.length === 0) return parts; // nothing recognised: keep the old behaviour
+  return out;
 }
 
 // Reads a block's first line as a header if it's wrapped in a single pair of
@@ -350,22 +424,17 @@ function splitMergeBlocks(raw){
 // header on it, and we add a fresh one back on save (see below), so leaving the
 // original in place would print the line name twice in the final shift report.
 function qcLineMatchesName(line, header){
-  const key = s => qcNormalizeArabic(s).replace(/\*/g,'').split(' ').filter(Boolean).sort().join(' ');
-  const h = key(header);
-  if(!h) return false;
-  const names = [line.label].concat(line.aliases||[]);
-  return names.some(n => key(n) === h);
+  return qcLineIdFromText(header) === line.id;
 }
 function extractLineAndBody(block){
   const lines = String(block).split('\n');
-  for(let i=0;i<Math.min(lines.length,2);i++){
+  for(let i=0;i<Math.min(lines.length,3);i++){
     const raw = lines[i].trim();
     if(!raw) continue;
-    const header = raw.replace(/^\*+/,'').replace(/\*+$/,'').trim();
-    const found = LINES.find(l => qcLineMatchesName(l, header));
-    if(found){
+    const id = qcLineIdFromText(raw);
+    if(id){
       const body = lines.slice(i+1).join('\n').trim();
-      return { lineId: found.id, body: body };
+      return { lineId: id, body: body };
     }
   }
   return { lineId: null, body: String(block).trim() };
