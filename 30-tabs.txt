@@ -761,7 +761,7 @@
   function buildRatesReport(){
     var lineId = RATES.meta.line;
     var out = 'نسب الماكينات\n' +
-              '⏺️ نسب الماكينات وحساس طارد البودر الانكودر لماكينات تغليف ' + lineNumberLabel(lineId) + ' \n';
+              '⏺️ نسب الماكينات وحساس طارد البودر لماكينات تغليف ' + lineNumberLabel(lineId) + ' \n';
     machineList(lineId).forEach(function(no){
       var m = machineData(lineId, no);
       var e = ejEff(m);
